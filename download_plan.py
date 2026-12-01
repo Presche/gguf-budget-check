@@ -11,6 +11,7 @@ MAX_BYTES = 2**63 - 1
 MAX_PATH_LENGTH = 4096
 _REPO_ID = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9._-]*(?:/[a-zA-Z0-9_][a-zA-Z0-9._-]*)?")
 _REVISION = re.compile(r"[a-fA-F0-9]{40}")
+_SHA256 = re.compile(r"[a-fA-F0-9]{64}")
 _FIVE_DIGITS = re.compile(r"[0-9]{5}")
 _SHARD_SUFFIX = re.compile(r"^(.*)-([^-]*)-of-([^-]*)$", re.I)
 _AUX_PREFIX = re.compile(r"(?:mmproj|projector|adapter|lora)(?:$|[._-])", re.I)
@@ -19,6 +20,11 @@ _AUX_DIRS = {"mmproj", "projectors", "adapters", "lora"}
 
 def _bytes(value, *, positive=False):
     return type(value) is int and (1 if positive else 0) <= value <= MAX_BYTES
+
+
+def valid_repo_id(value):
+    return (isinstance(value, str) and len(value) <= 193 and _REPO_ID.fullmatch(value) is not None
+            and ".." not in value)
 
 
 def _safe_path(path):
@@ -56,6 +62,7 @@ class _Member:
     size_issue: str | None
     index: int | None
     total: int | None
+    sha256: str | None
 
 
 def _shard(path):
@@ -84,15 +91,19 @@ def _auxiliary(name):
 
 def _summarize(name, kind, members, free, reserve):
     sizes = {}
+    hashes = {}
     indices, totals, issues = set(), set(), set()
     for member in members:
         if member.path in sizes:
             issues.add("duplicate_file")
+            hashes.pop(member.path, None)
             if sizes[member.path] != member.size:
                 sizes[member.path] = None
                 issues.add("conflicting_size")
         else:
             sizes[member.path] = member.size
+            if member.sha256 is not None:
+                hashes[member.path] = member.sha256
         if member.size_issue:
             issues.add(member.size_issue)
         if member.index is None:
@@ -118,9 +129,15 @@ def _summarize(name, kind, members, free, reserve):
             verdict, shortfall = "shortfall", -delta
         else:
             verdict, remaining = "fits", delta
+    files = []
+    for path in sorted(sizes):
+        file = {"path": path, "size_bytes": sizes[path]}
+        if path in hashes:
+            file["sha256"] = hashes[path]
+        files.append(file)
     return {
         "name": name, "kind": kind,
-        "files": [{"path": path, "size_bytes": sizes[path]} for path in sorted(sizes)],
+        "files": files,
         "expected_parts": expected, "missing_parts": missing,
         "total_bytes": total, "verdict": verdict, "remaining_bytes": remaining,
         "shortfall_bytes": shortfall, "issues": sorted(issues),
@@ -134,7 +151,7 @@ def plan_downloads(metadata, free_bytes, reserve_bytes=0):
     if not isinstance(metadata, dict):
         raise ValueError("Expected a Hugging Face model-info object.")
     repo = metadata.get("id")
-    if not isinstance(repo, str) or len(repo) > 193 or not _REPO_ID.fullmatch(repo) or ".." in repo:
+    if not valid_repo_id(repo):
         raise ValueError("Expected a valid Hub model repository ID.")
     siblings = metadata.get("siblings")
     if not isinstance(siblings, list) or len(siblings) > MAX_SIBLINGS:
@@ -151,7 +168,15 @@ def plan_downloads(metadata, free_bytes, reserve_bytes=0):
             continue
         name, kind, index, count = _shard(path)
         size, size_issue = _file_size(entry)
-        groups[name, kind].append(_Member(path, size, size_issue, index, count))
+        digest = None
+        lfs = entry.get("lfs")
+        if size is not None and isinstance(lfs, dict) and "sha256" in lfs:
+            value = lfs["sha256"]
+            if isinstance(value, str) and _SHA256.fullmatch(value):
+                digest = value.lower()
+            else:
+                size_issue = "invalid_sha256"
+        groups[name, kind].append(_Member(path, size, size_issue, index, count, digest))
 
     candidates, auxiliary = [], []
     for (name, kind), members in sorted(groups.items()):

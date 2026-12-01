@@ -420,6 +420,13 @@ def main(argv=None):
     planner.add_argument("--free-gib", required=True, help="free disk space in GiB")
     planner.add_argument("--reserve-gib", default="0", help="GiB to leave free after download")
     planner.add_argument("--html", type=Path, help="also create an interactive offline report at a new path")
+    planner.add_argument("--manifest", type=Path, help="save the selected files as a portable JSON list")
+    planner.add_argument("--choose", metavar="PATH", help="first file of the primary choice in the inventory")
+    planner.add_argument("--include-aux", action="append", default=[], metavar="PATH",
+                         help="first file of an auxiliary choice; repeat to add another")
+    verifier = subcommands.add_parser("verify", help="verify the downloaded files in a selection")
+    verifier.add_argument("--manifest", type=Path, required=True, help="selection JSON from the planner")
+    verifier.add_argument("--directory", type=Path, required=True, help="root of the downloaded file tree")
     for name in ("inspect", "check"):
         subparser = subcommands.add_parser(name)
         if name == "check":
@@ -432,6 +439,9 @@ def main(argv=None):
         if args.command == "plan":
             from download_cli import run_download_plan
             return run_download_plan(args)
+        if args.command == "verify":
+            from download_cli import run_download_verification
+            return run_download_verification(args)
         inputs = list(args.shards)
         if args.command == "check":
             inputs.append(args.policy)

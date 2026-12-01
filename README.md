@@ -20,11 +20,29 @@ The command fetches model metadata and writes a self-contained report. It also p
 python gguf_budget.py plan --metadata examples/download-options.json --free-gib 10 --reserve-gib 2 --html my-plan.html
 ```
 
-With 10 GiB free and 2 GiB reserved, the sample's 8 GiB model exactly fits the 8 GiB budget. The two-part 6.5 GiB model leaves 1.5 GiB beyond the reserve. A split set missing a part has an unknown total. Each choice is assessed on its own. Add any required auxiliary files to your budget separately.
+With 10 GiB free and 2 GiB reserved, the sample's 8 GiB model exactly fits the 8 GiB budget. The two-part 6.5 GiB model leaves 1.5 GiB beyond the reserve. Selecting its 0.5 GiB projector leaves 1 GiB. A split set missing a part has an unknown total and cannot be selected for verification.
 
 The totals describe the listed artifacts at their final sizes. Temporary download files, existing cached data and required inference RAM or VRAM depend on your setup. An unknown file size or incomplete shard set remains visible in the report. A completed comparison exits 0 even when all options exceed the budget. Invalid inputs or an unavailable metadata service exit 2. Choose a new filename for the HTML output.
 
 [Candidate research and comparable projects](RESEARCH-DOWNLOAD-PLANNER.md)
+
+### Check the files you downloaded
+
+In the HTML planner, select one model and any auxiliary files you intend to use. **Download file list** saves a JSON manifest containing their relative paths, exact sizes and available Hub LFS SHA-256 digests. Download the files into a folder that preserves those relative paths. Run the verification command in the project folder:
+
+```sh
+python gguf_budget.py verify --manifest gguf-file-list.json --directory ./downloaded-model
+```
+
+Supply the actual name of your saved JSON. The command reads just the listed files and prints JSON with per-file results. A file with a matching SHA-256 has verified content. A size-only match means the source metadata omitted the digest, so a same-length change would go undetected. Choose a materialized download folder with ordinary files. Cache snapshots with links into the Hub's blob store require a materialized copy.
+
+To generate the same list from a terminal, select each option by the **first actual file path** shown in the planner. For a split model, selecting the first shard includes its entire set.
+
+```sh
+python gguf_budget.py plan --metadata examples/download-options.json --free-gib 10 --reserve-gib 2 --choose Q6_K/Trail-7B-Q6_K-00001-of-00002.gguf --include-aux mmproj-Trail-f16.gguf --manifest selection.json
+```
+
+The verifier exits 0 if all listed files pass the available checks, 1 for a missing file or content mismatch, and 2 when an invalid manifest, inaccessible file or changing input prevents a reliable result. Its comparison uses the manifest you supply. Save the list from a known publisher and keep its revision alongside your download.
 
 ## Try the demo
 
