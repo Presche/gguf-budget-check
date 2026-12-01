@@ -67,6 +67,8 @@ Run `python scripts/verify_public_model.py` to fetch ggml-org's 1,185,376-byte c
 
 Use `--model path/to/stories260K.gguf` to verify an existing copy with the same hash. Add `--cross-check` to compare every tensor with an installed upstream `gguf` reader. The [public model smoke workflow](.github/workflows/public-model-smoke.yml) can also run from GitHub Actions.
 
+The pinned model passed on an Ubuntu GitHub Actions runner on December 1, 2026. Inspection found 48 tensors with 1,171,200 payload bytes and 32.0 payload bits per weight. The 1,185,376-byte limit passed. A limit one byte lower failed with only the storage violation. [Verified CI run](https://github.com/Presche/gguf-budget-check/actions/runs/46609782917)
+
 [Original checkpoint and MIT license](https://huggingface.co/karpathy/tinyllamas) · [Pinned GGUF artifact and checksum](https://huggingface.co/ggml-org/models-moved/blob/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf)
 
 [MIT license](LICENSE) · [Project selection and alternatives](CANDIDATES.md)
