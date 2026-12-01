@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-h8whz9NjsvrdgFEprfSFOng469jRbcnly3YjC80nrBo='"><title>GGUF download planner</title><style>:root{color-scheme:light;--ink:#172e30;--muted:#476366;--line:#bed0ca;--paper:#fffef8;--teal:#075f53;font:16px/1.5 system-ui,sans-serif;background:#eaf0e9;color:var(--ink)}
+*{box-sizing:border-box}[hidden]{display:none!important}body{max-width:66rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+h1,h2,p{margin:0}h1{font-size:clamp(2rem,5vw,3.3rem);line-height:1.05;letter-spacing:-.045em}h2{font-size:1.25rem}
+header{margin-bottom:1.3rem}.source{margin:.7rem 0 0;color:var(--muted);overflow-wrap:anywhere}.source bdi{font-family:ui-monospace,monospace}
+section,.filters{background:var(--paper);border:1px solid var(--line);border-radius:12px;margin:0 0 1rem;padding:clamp(.9rem,3vw,1.6rem)}
+.budget{background:#d9e9de}.budget-top,.section-title,.filters{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.budget-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1rem 0}.budget label,.filters label{display:grid;gap:.3rem;font-size:.88rem}
+.amount{display:flex;align-items:center;gap:.4rem;background:var(--paper);border:1px solid #849d95;border-radius:6px;padding:.45rem .6rem}
+input,select,button{font:inherit;color:inherit}input{width:100%;min-width:0}.amount input{font-weight:650;padding:0;background:transparent;border:0}
+.amount span,.budget p,.source,.filters output,small,.files-note{color:var(--muted)}
+.capacity span,.capacity strong{display:block}.capacity span{font-size:.88rem}.capacity strong{font-size:1.35rem}
+.budget p{font-size:.85rem}button{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:.35rem .7rem;cursor:pointer}
+.filters{flex-wrap:wrap;justify-content:flex-start}.filters label:first-child{flex:1;min-width:min(14rem,100%)}
+.filters input,.filters select{background:#fff;border:1px solid #849d95;border-radius:5px;padding:.45rem}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}.filters output{font-size:.84rem}.section-title span{font: .85rem ui-monospace,monospace}
+.choice{margin-top:.55rem;border:1px solid var(--line);border-radius:7px}
+summary{display:flex;align-items:center;justify-content:space-between;gap:1rem;cursor:pointer;padding:.75rem;list-style:none}summary::-webkit-details-marker{display:none}
+summary::before{content:'▸';color:var(--teal)}details[open]>summary::before{content:'▾'}.identity{flex:1;min-width:0}
+.name{overflow-wrap:anywhere;font:650 1rem/1.35 ui-monospace,monospace}.identity small,.decision small{display:block}
+.decision{text-align:right}.badge{font-size:.8rem;font-weight:700;background:#eeebe3;padding:.2rem .55rem;border-radius:4px;display:inline-block}
+[data-status=fits] .badge{color:#185842;background:#d3eddd}[data-status=shortfall] .badge{color:#75381e;background:#f9e2ca}
+.file-list{border-top:1px solid var(--line);padding:.7rem}.warnings{color:#804322;padding-left:1.4rem}
+.file-list a{color:var(--teal);text-underline-offset:.15em}
+table{width:100%;border-collapse:collapse;table-layout:fixed}caption{text-align:left;font-weight:650}th,td{padding:.4rem .2rem;text-align:left;vertical-align:top;font-size:.88rem}
+td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monospace,monospace}th:last-child,td:last-child{text-align:right;width:clamp(6rem,27%,14rem)}
+.files-note{font-size:.9rem;margin:.3rem 0}.warning{color:#65351f!important;margin:.5rem 0}
+@media(max-width:560px){.budget-grid{grid-template-columns:1fr 1fr}.capacity{grid-column:1/-1}.amount{padding:.35rem}.filters output{width:100%}.decision{max-width:40%}}</style></head>
+<body><main><header><h1>GGUF download planner</h1><p class="source"><bdi>demo/Trail-7B-GGUF</bdi></p></header>
+<section class="budget" aria-labelledby="budget-heading"><div class="budget-top"><h2 id="budget-heading">Disk budget</h2>
+<button type="button" id="reset" hidden>Reset budget</button></div><div class="budget-grid"><label for="free-gib">Free disk space<span class="amount"><input id="free-gib" inputmode="decimal" maxlength="22" value="10" data-bytes="10737418240" title="10,737,418,240 bytes" readonly><span>GiB</span></span></label><label for="reserve-gib">Space to keep free<span class="amount"><input id="reserve-gib" inputmode="decimal" maxlength="22" value="2" data-bytes="2147483648" title="2,147,483,648 bytes" readonly><span>GiB</span></span></label>
+<div class="capacity"><span>Available after reserve</span><strong id="usable">8.00 GiB</strong></div></div>
+<p class="warning" id="budget-error" role="alert" hidden>Enter nonnegative decimal GiB amounts with up to nine decimal places, within 2⁶³−1 bytes.</p>
+<p>Each set is compared with this budget individually. Runtime RAM and VRAM requirements are unknown.</p></section>
+<div class="filters" id="filters" hidden><label>Find a file set<input type="search" id="search" autocomplete="off" placeholder="Name or quantization"></label>
+<label>Disk fit<select id="filter"><option value="">All verdicts</option><option value="fits">Fits</option>
+<option value="shortfall">Short on disk</option><option value="unknown">Unknown</option></select></label><output id="matches" aria-live="polite"></output></div>
+<div id="choices"><section class="sets" id="candidates"><div class="section-title"><h2>Model file sets</h2><span>4</span></div><details class="choice" name="selected-gguf" data-size="" data-known="0" data-status="unknown"><summary><span class="identity"><strong class="name"><bdi>F16/Trail-7B-F16.gguf</bdi></strong><small>1 file · Size unknown</small></span><span class="decision"><span class="badge">Unknown</span><small class="delta"></small></span></summary><div class="file-list"><ul class="warnings"><li>Missing shards: 1</li><li>The inventory contains an incomplete shard set.</li></ul><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr><td><bdi>F16/Trail-7B-F16-00001-of-00002.gguf</bdi></td><td>7,516,192,768</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="6979321856" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Q6_K/Trail-7B-Q6_K.gguf</bdi></strong><small>2 files · 6.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">1.50 GiB left</small></span></summary><div class="file-list"><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr><td><bdi>Q6_K/Trail-7B-Q6_K-00001-of-00002.gguf</bdi></td><td>4,294,967,296</td></tr><tr><td><bdi>Q6_K/Trail-7B-Q6_K-00002-of-00002.gguf</bdi></td><td>2,684,354,560</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="4831838208" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Trail-7B-Q4_K_M.gguf</bdi></strong><small>1 file · 4.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">3.50 GiB left</small></span></summary><div class="file-list"><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr><td><bdi>Trail-7B-Q4_K_M.gguf</bdi></td><td>4,831,838,208</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="8589934592" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Trail-7B-Q8_0.gguf</bdi></strong><small>1 file · 8.00 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">0 B left</small></span></summary><div class="file-list"><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr><td><bdi>Trail-7B-Q8_0.gguf</bdi></td><td>8,589,934,592</td></tr></tbody></table></div></details></section><section class="sets" id="auxiliary"><div class="section-title"><h2>Auxiliary file sets</h2><span>1</span></div><p class="files-note">These files may be required by a model or runtime. Their sizes are evaluated separately.</p><details class="choice" name="selected-gguf" data-size="536870912" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>mmproj-Trail-f16.gguf</bdi></strong><small>1 file · 0.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">7.50 GiB left</small></span></summary><div class="file-list"><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr><td><bdi>mmproj-Trail-f16.gguf</bdi></td><td>536,870,912</td></tr></tbody></table></div></details></section></div></main><script>(() => {
+  const el = id => document.getElementById(id);
+  const free = el('free-gib'), reserve = el('reserve-gib');
+  const gib = 1n << 30n, max = (1n << 63n) - 1n;
+  const groups = [...document.querySelectorAll('.sets')].map(section => ({
+    section, rows: [...section.querySelectorAll('.choice')]
+  }));
+  const labels = {fits:'Fits',shortfall:'Short on disk',unknown:'Unknown',unset:'Awaiting budget'};
+  function bytes(field, roundUp) {
+    const value = field.value.trim();
+    if (value === field.defaultValue) return BigInt(field.dataset.bytes);
+    if (!/^\d+(?:\.\d{1,9})?$/.test(value) || value.length > 22) return null;
+    const [whole, digits = ''] = value.split('.');
+    const scale = 10n ** BigInt(digits.length);
+    const n = BigInt(whole) * gib + (BigInt(digits || '0') * gib + (roundUp ? scale - 1n : 0n)) / scale;
+    return n <= max ? n : null;
+  }
+  function quantity(size) {
+    if (size < gib / 100n) return size.toLocaleString('en-US') + ' B';
+    const h = (size * 100n + gib / 2n) / gib;
+    return (h / 100n).toLocaleString('en-US') + '.' + String(h % 100n).padStart(2,'0') + ' GiB';
+  }
+  function filter() {
+    const query = el('search').value.trim().toLowerCase();
+    const status = el('filter').value;
+    let visible = 0;
+    for (const {section, rows} of groups) {
+      let count = 0;
+      for (const row of rows) {
+        const matches = row.querySelector('.name').textContent.toLowerCase().includes(query)
+          && (!status || row.dataset.status === status);
+        row.hidden = !matches;
+        if (matches) count++;
+      }
+      section.hidden = count === 0;
+      visible += count;
+    }
+    el('matches').textContent = visible === 0 ? 'No file sets match these filters.' :
+      visible + (visible === 1 ? ' file set shown' : ' file sets shown');
+  }
+  function calculate() {
+    const available = bytes(free, false), hold = bytes(reserve, true);
+    const valid = available !== null && hold !== null;
+    free.setAttribute('aria-invalid', available === null);
+    reserve.setAttribute('aria-invalid', hold === null);
+    if (available !== null) free.title = available.toLocaleString('en-US') + ' bytes';
+    else free.removeAttribute('title');
+    if (hold !== null) reserve.title = hold.toLocaleString('en-US') + ' bytes';
+    else reserve.removeAttribute('title');
+    el('budget-error').hidden = valid;
+    const budget = valid ? available - hold : null;
+    el('usable').textContent = valid ? quantity(budget > 0n ? budget : 0n) : '—';
+    for (const {rows} of groups) for (const row of rows) {
+      if (row.dataset.known !== '1') continue;
+      const delta = valid ? budget - BigInt(row.dataset.size) : null;
+      const status = !valid ? 'unset' : delta < 0n ? 'shortfall' : 'fits';
+      row.dataset.status = status;
+      row.querySelector('.badge').textContent = labels[status];
+      row.querySelector('.delta').textContent = valid ?
+        (delta < 0n ? quantity(-delta) + ' short' : quantity(delta) + ' left') : '';
+    }
+    filter();
+  }
+  for (const field of [free,reserve]) {
+    field.readOnly = false;
+    field.addEventListener('input', calculate);
+  }
+  el('reset').hidden = false;
+  el('reset').addEventListener('click', () => {
+    free.value = free.defaultValue;
+    reserve.value = reserve.defaultValue;
+    calculate();
+  });
+  el('filters').hidden = false;
+  el('search').addEventListener('input', filter);
+  el('filter').addEventListener('change', filter);
+  filter();
+})();</script></body></html>

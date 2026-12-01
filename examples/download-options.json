@@ -1,0 +1,12 @@
+{
+  "id": "demo/Trail-7B-GGUF",
+  "siblings": [
+    {"rfilename": "Trail-7B-Q4_K_M.gguf", "size": 4831838208},
+    {"rfilename": "Q6_K/Trail-7B-Q6_K-00001-of-00002.gguf", "size": 4294967296},
+    {"rfilename": "Q6_K/Trail-7B-Q6_K-00002-of-00002.gguf", "size": 2684354560},
+    {"rfilename": "Trail-7B-Q8_0.gguf", "size": 8589934592},
+    {"rfilename": "F16/Trail-7B-F16-00001-of-00002.gguf", "size": 7516192768},
+    {"rfilename": "mmproj-Trail-f16.gguf", "size": 536870912},
+    {"rfilename": "README.md", "size": 4096}
+  ]
+}

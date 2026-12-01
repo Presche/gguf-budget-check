@@ -4,6 +4,28 @@ Keep a model release inside a storage budget after quantization. GGUF Budget Che
 
 The checks run offline with Python 3.10 or later. No packages, GPU, or model server are required.
 
+## Choose a model download
+
+If a model repository offers several GGUF variants, compare each complete file set against the space on the disk where you plan to store it. **[Download the example planner](examples/download-planner.html?raw=1)** and open it in a browser. The example uses synthetic filenames and sizes. Change the free space and reserve to see which choices fit. Expand a choice to see which shards you need.
+
+To build a report from the current file listing of a public Hugging Face model, run:
+
+```sh
+python gguf_budget.py plan --repo ggml-org/models-moved --free-gib 10 --reserve-gib 2 --html choices.html
+```
+
+The command fetches model metadata and writes a self-contained report. It also prints the plan as JSON. You can pin the metadata lookup with `--revision`, or reproduce the example offline with the bundled inventory:
+
+```sh
+python gguf_budget.py plan --metadata examples/download-options.json --free-gib 10 --reserve-gib 2 --html my-plan.html
+```
+
+With 10 GiB free and 2 GiB reserved, the sample's 8 GiB model exactly fits the 8 GiB budget. The two-part 6.5 GiB model leaves 1.5 GiB beyond the reserve. A split set missing a part has an unknown total. Each choice is assessed on its own. Add any required auxiliary files to your budget separately.
+
+The totals describe the listed artifacts at their final sizes. Temporary download files, existing cached data and required inference RAM or VRAM depend on your setup. An unknown file size or incomplete shard set remains visible in the report. A completed comparison exits 0 even when all options exceed the budget. Invalid inputs or an unavailable metadata service exit 2. Choose a new filename for the HTML output.
+
+[Candidate research and comparable projects](RESEARCH-DOWNLOAD-PLANNER.md)
+
 ## Try the demo
 
 The demo creates artificial GGUF records for testing storage calculations. It contains no trained weights.

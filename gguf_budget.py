@@ -412,6 +412,14 @@ def write_report(report, output):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
+    planner = subcommands.add_parser("plan", help="compare GGUF download choices against free disk space")
+    source = planner.add_mutually_exclusive_group(required=True)
+    source.add_argument("--metadata", type=Path, help="saved Hugging Face model-info JSON")
+    source.add_argument("--repo", help="fetch public Hugging Face model metadata for OWNER/MODEL")
+    planner.add_argument("--revision", help="revision for the public metadata lookup")
+    planner.add_argument("--free-gib", required=True, help="free disk space in GiB")
+    planner.add_argument("--reserve-gib", default="0", help="GiB to leave free after download")
+    planner.add_argument("--html", type=Path, help="also create an interactive offline report at a new path")
     for name in ("inspect", "check"):
         subparser = subcommands.add_parser(name)
         if name == "check":
@@ -421,6 +429,9 @@ def main(argv=None):
         subparser.add_argument("shards", type=Path, nargs="+", metavar="GGUF")
     args = parser.parse_args(argv)
     try:
+        if args.command == "plan":
+            from download_cli import run_download_plan
+            return run_download_plan(args)
         inputs = list(args.shards)
         if args.command == "check":
             inputs.append(args.policy)

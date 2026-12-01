@@ -6,11 +6,17 @@ on:
     paths:
       - '.github/workflows/public-model-smoke.yml'
       - 'scripts/verify_public_model.py'
+      - 'scripts/verify_hub_plan.py'
+      - 'download_*.py'
+      - 'hub_metadata.py'
       - 'gguf_budget.py'
   push:
     paths:
       - '.github/workflows/public-model-smoke.yml'
       - 'scripts/verify_public_model.py'
+      - 'scripts/verify_hub_plan.py'
+      - 'download_*.py'
+      - 'hub_metadata.py'
       - 'gguf_budget.py'
 
 permissions:
@@ -28,3 +34,4 @@ jobs:
         with:
           python-version: '3.13'
       - run: python scripts/verify_public_model.py
+      - run: python scripts/verify_hub_plan.py
