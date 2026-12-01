@@ -1,0 +1,30 @@
+name: Public GGUF smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/public-model-smoke.yml'
+      - 'scripts/verify_public_model.py'
+      - 'gguf_budget.py'
+  push:
+    paths:
+      - '.github/workflows/public-model-smoke.yml'
+      - 'scripts/verify_public_model.py'
+      - 'gguf_budget.py'
+
+permissions:
+  contents: read
+
+jobs:
+  verify-public-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python scripts/verify_public_model.py

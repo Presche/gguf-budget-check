@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -7,9 +8,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import gguf_budget as budget
 from demo import create_demo, split_metadata, string, write_gguf
+from scripts import verify_public_model
 
 
 HERE = Path(__file__).resolve().parent
@@ -140,6 +143,26 @@ class BudgetTests(unittest.TestCase):
             status = budget.main(["inspect", "--output", str(self.baseline[0]), *map(str, self.baseline)])
         self.assertEqual(status, 2)
         self.assertEqual(self.baseline[0].read_bytes(), original)
+
+    def test_public_model_smoke_checks_cli_budget_boundary_after_verified_hash(self):
+        model = self.directory / "smoke-input.gguf"
+        write_gguf(model, [("weight", (32,), 2, 18)], [("general.architecture", 8, string("llama"))])
+        data = model.read_bytes()
+        with patch.object(verify_public_model, "MODEL_BYTES", len(data)):
+            with patch.object(verify_public_model, "MODEL_SHA256", hashlib.sha256(data).hexdigest()):
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    status = verify_public_model.main(["--model", str(model)])
+                self.assertEqual(status, 0)
+                report = json.loads(output.getvalue())
+                self.assertEqual(report["tensor_count"], 1)
+                self.assertEqual(report["at_exact_size_exit"], 0)
+                self.assertEqual(report["one_byte_under_exit"], 1)
+            with patch.object(verify_public_model, "smoke") as inspector:
+                with contextlib.redirect_stderr(io.StringIO()) as output:
+                    status = verify_public_model.main(["--model", str(model)])
+                self.assertEqual(status, 2)
+                self.assertIn("SHA-256 mismatch", output.getvalue())
+                inspector.assert_not_called()
 
 
 if __name__ == "__main__":

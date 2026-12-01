@@ -61,4 +61,12 @@ python -m unittest -v
 
 The suite covers the passing and failing artifacts, exact BPW thresholds, shape drift, incomplete shard sets, and unsupported input. The included CI tests Python 3.10 and 3.13 on Ubuntu and Windows.
 
+### Smoke test a public trained model
+
+Run `python scripts/verify_public_model.py` to fetch ggml-org's 1,185,376-byte conversion of the MIT-licensed TinyStories `stories260K` checkpoint at a pinned revision. The script verifies the published SHA-256 before inspecting the tensor headers. It checks that the CLI accepts a policy with the exact file-size limit and fails with the reported storage violation when the limit is one byte lower. It prints the measured tensor count, serialized weight bytes, effective payload BPW, and exit statuses as JSON. The script uses a temporary directory and never executes model inference.
+
+Use `--model path/to/stories260K.gguf` to verify an existing copy with the same hash. Add `--cross-check` to compare every tensor with an installed upstream `gguf` reader. The [public model smoke workflow](.github/workflows/public-model-smoke.yml) can also run from GitHub Actions.
+
+[Original checkpoint and MIT license](https://huggingface.co/karpathy/tinyllamas) · [Pinned GGUF artifact and checksum](https://huggingface.co/ggml-org/models-moved/blob/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf)
+
 [MIT license](LICENSE) · [Project selection and alternatives](CANDIDATES.md)
