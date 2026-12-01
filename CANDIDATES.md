@@ -1,0 +1,14 @@
+# Why GGUF Budget Check
+
+Research snapshot taken December 1, 2026 (Asia/Shanghai). On November 26, llama.cpp v1.1.0 added automatic per-tensor quantization with `--target-bpw` and `--target-size`. The same quantization workflow can now produce artifacts with different mixes of tensor types. An artifact publisher can use a post-build CI check to test what is on disk against a storage target, pin selected tensor types, and review shape or type changes before shipping. [Release v1.1.0](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0) · [Upstream change #15550](https://github.com/ggml-org/llama.cpp/pull/15550)
+
+| Repository | Relationship and coverage | Created | Stars displayed | 7-day / 30-day additions | Recent relevant maintenance |
+| --- | --- | --- | ---: | --- | --- |
+| [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | Upstream and direct workflow overlap. Chooses quantization types under a target and offers a dry run. | 2023 | 136.8k | Unknown / unknown | [v1.1.0, Nov 26](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0) |
+| [gpustack/gguf-parser-go](https://github.com/gpustack/gguf-parser-go) | Direct inspection overlap. Parses GGUF and estimates memory and throughput. | 2024 | 318 | Unknown / unknown | [v0.28.5 parsing documentation, Nov 28](https://github.com/gpustack/gguf-parser-go/commit/fbc1b5f20ba596ef923c83b498ee0e27d8ab594a) |
+| [SecAI-Hub/gguf-guard](https://github.com/SecAI-Hub/gguf-guard) | Direct structural comparison overlap. Inspects tensor layout and compares artifacts for integrity or statistical anomalies. | 2026 | 1 | Unknown / unknown | [Anomaly reporting change, Oct 14](https://github.com/SecAI-Hub/gguf-guard/commit/882ed70a45988a6982d5fad1928eee48dcb13bb2) |
+| [huggingface/huggingface.js](https://github.com/huggingface/huggingface.js) | Adjacent library. Its `gguf-view` tool and GGUF parser can read local and remote metadata. | 2023 | 2.6k (monorepo) | Unknown / unknown | [GGUF type support change, Oct 30](https://github.com/huggingface/huggingface.js/commit/9768babbdc4a8bae8be3be7755f7aa48767072b9) |
+
+Totals reflect GitHub's displayed values and form the initial baseline. The creation years were checked with GitHub repository search. Comparable, dated snapshots or stargazer histories were unavailable for the requested 7-day and 30-day windows.
+
+The documented interfaces above cover quantization planning, artifact inspection and integrity comparison. The gap tested here is an install-free post-build CI step that combines exact total bytes, exact payload BPW, complete split validation, and per-tensor baseline changes in one report. Use upstream `llama-quantize` to choose tensor types, then run the gate against the emitted files. Direct demand for this combined release check is still unmeasured. [llama-quantize options](https://github.com/ggml-org/llama.cpp/blob/v1.1.0/tools/quantize/README.md) · [GGUF Guard commands](https://github.com/SecAI-Hub/gguf-guard)

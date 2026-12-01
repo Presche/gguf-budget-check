@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "architecture": "llama",
+  "max_artifact_bytes": 850,
+  "max_tensor_payload_bpw": 6,
+  "required_tensor_types": {
+    "output_norm.weight": "F32"
+  }
+}

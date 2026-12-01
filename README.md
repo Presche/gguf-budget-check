@@ -1,2 +1,64 @@
-# gguf-budget-check
-Offline size, bits-per-weight, and tensor drift checks for sharded GGUF model artifacts.
+# GGUF Budget Check
+
+Keep a model release inside a storage budget after quantization. GGUF Budget Check reads the headers of one GGUF file or a complete shard set. It reports total on-disk bytes, tensor payload bytes, effective bits per weight, and changes to individual tensors relative to a baseline.
+
+The checks run offline with Python 3.10 or later. No packages, GPU, or model server are required.
+
+## Try the demo
+
+The demo creates artificial GGUF records for testing storage calculations. It contains no trained weights.
+
+```text
+python demo.py .fixtures
+python gguf_budget.py inspect --output .fixtures/baseline.json .fixtures/baseline-00001-of-00002.gguf .fixtures/baseline-00002-of-00002.gguf
+python gguf_budget.py check --policy example-policy.json --baseline .fixtures/baseline.json .fixtures/baseline-00001-of-00002.gguf .fixtures/baseline-00002-of-00002.gguf
+python gguf_budget.py check --policy example-policy.json --baseline .fixtures/baseline.json .fixtures/regression-00001-of-00002.gguf .fixtures/regression-00002-of-00002.gguf
+```
+
+The example policy allows 850 total bytes and 6 payload bits per weight. Changing one tensor from `Q4_K` to `Q6_K` leaves the shape intact and exceeds both limits.
+
+| Synthetic artifact | On-disk bytes | Tensor payload bytes | Payload BPW | Exit status |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 736 | 352 | 5.333333 | 0 |
+| Regression | 868 | 484 | 7.333333 | 1 |
+
+## Use it in CI
+
+Run `inspect` on an approved artifact and keep its JSON report with your release configuration. Run `check` on the candidate using a policy and, optionally, that baseline report. For sharded models, pass all shard paths. The inspector orders them by the embedded zero-based shard index.
+
+```json
+{
+  "schema_version": 1,
+  "max_artifact_bytes": 4294967296,
+  "max_tensor_payload_bpw": 5.25,
+  "architecture": "llama",
+  "required_tensor_types": {
+    "output_norm.weight": "F32"
+  }
+}
+```
+
+Every field after `schema_version` is optional. Set at least one. Byte limits include the entire artifact, including metadata and alignment padding. Payload BPW is eight times the serialized tensor bytes divided by the number of stored tensor elements. Block scales are part of the payload. The report rounds BPW for display and compares limits using the exact ratio.
+
+An optional `--baseline` fails on changed architecture, added or missing tensors, and changed shapes. It records changes to quantization types so you can review a different allocation at the same budget. Use `required_tensor_types` to pin specific tensors.
+
+The CLI writes JSON for a completed check. Exit status `0` means the check passed. Exit status `1` means a policy violation, with details in `failures`. Exit status `2` means an unreadable or unsupported input, incomplete shard set, or invalid policy, with details on stderr. Use `--output report.json` to write a UTF-8 report directly on Windows or Linux.
+
+## Format support
+
+- Little-endian GGUF v3 files and llama.cpp-style split metadata. The inspector checks duplicate names, inconsistent or missing shards, alignment, and declared tensor ranges.
+- Types sized by the GGML block table in llama.cpp v1.1.0 include `F32`, `F16`, `F64`, `BF16`, `F8_E4M3`, `I8`, `I16`, `I32`, `I64`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q8_0`, `Q8_1`, `Q2_K` through `Q6_K`, `Q8_K`, `IQ1_S`, `IQ1_M`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ3_XXS`, `IQ3_S`, `IQ4_NL`, `IQ4_XS`, `TQ1_0`, `TQ2_0`, `MXFP4`, `NVFP4`, `Q1_0`, and `Q2_0`. An unknown or removed type ID stops inspection with status `2`.
+- Header parsing is bounded by 128 MiB, 65,536 metadata keys and 4 million array items per shard. The complete artifact is limited to 256 shards and 100,000 tensors. Each JSON input may contain up to 64 MiB.
+- The report describes storage and tensor layout. Weight integrity, model quality, and runtime memory require separate evidence.
+
+[GGUF format specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) · [Quantization block definitions pinned to llama.cpp v1.1.0](https://github.com/ggml-org/llama.cpp/blob/v1.1.0/gguf-py/gguf/constants.py)
+
+## Run the tests
+
+```text
+python -m unittest -v
+```
+
+The suite covers the passing and failing artifacts, exact BPW thresholds, shape drift, incomplete shard sets, and unsupported input. The included CI tests Python 3.10 and 3.13 on Ubuntu and Windows.
+
+[MIT license](LICENSE) · [Project selection and alternatives](CANDIDATES.md)
