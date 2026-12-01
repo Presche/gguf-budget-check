@@ -8,6 +8,7 @@ on:
       - 'scripts/verify_public_model.py'
       - 'scripts/verify_hub_plan.py'
       - 'download_*.py'
+      - 'verify_download.py'
       - 'hub_metadata.py'
       - 'gguf_budget.py'
   push:
@@ -16,6 +17,7 @@ on:
       - 'scripts/verify_public_model.py'
       - 'scripts/verify_hub_plan.py'
       - 'download_*.py'
+      - 'verify_download.py'
       - 'hub_metadata.py'
       - 'gguf_budget.py'
 

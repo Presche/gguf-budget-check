@@ -19,6 +19,8 @@ class Document(HTMLParser):
         self.in_script = False
         self.csp = None
         self.network_urls = []
+        self.pickers = []
+        self.members = []
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
@@ -27,6 +29,10 @@ class Document(HTMLParser):
             self.attrs[attrs["id"]] = attrs
         if tag == "details":
             self.rows.append(attrs)
+        if tag == "input" and attrs.get("class") == "pick-set":
+            self.pickers.append(attrs)
+        if tag == "tr" and "data-bytes" in attrs:
+            self.members.append(attrs)
         if tag == "script":
             self.in_script = True
             self.script.append("")
@@ -107,6 +113,34 @@ class TestDownloadReport(unittest.TestCase):
         ])
         unpinned = render([{"rfilename": name, "size": 123}], 1000, sha="main")
         self.assertEqual(unpinned.network_urls, [])
+
+    def test_manifest_data_preserves_exact_bytes_hashes_and_portable_sort_keys(self):
+        huge = 2**53 + 1
+        sha = "ab" * 32
+        doc = render([
+            {"rfilename": "Straße/model.gguf", "size": huge, "lfs": {"size": huge, "sha256": sha.upper()}},
+            {"rfilename": "mmproj.gguf", "size": 300},
+        ], 1, sha="C7" * 20)
+        self.assertEqual(doc.rows[0]["data-status"], "shortfall")
+        self.assertEqual([p["type"] for p in doc.pickers], ["radio", "checkbox"])
+        self.assertTrue(all("disabled" not in p for p in doc.pickers))
+        self.assertEqual([(row["data-order"], row["data-key"], row["data-bytes"], row["data-sha"])
+                          for row in doc.members], [
+            ("0", "strasse/model.gguf", str(huge), sha), ("1", "mmproj.gguf", "300", "")])
+        self.assertEqual(doc.attrs["selection"]["data-revision"], "c7" * 20)
+        self.assertIn("hidden", doc.attrs["selection"])
+        self.assertIn("disabled", doc.attrs["download-list"])
+
+    def test_incomplete_and_reserved_names_cannot_be_selected(self):
+        doc = render([
+            {"rfilename": "CON.gguf", "size": 1},
+            {"rfilename": "maybe.gguf"},
+            {"rfilename": "model-00001-of-00002.gguf", "size": 4},
+        ], 100)
+        self.assertTrue(all("disabled" in item for item in doc.pickers))
+        self.assertEqual(len(doc.pickers), 3)
+        self.assertEqual(doc.members, [])
+        self.assertIn("A file path contains a reserved character or name.", doc.text)
 
 
 if __name__ == "__main__":

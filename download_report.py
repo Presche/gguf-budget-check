@@ -4,7 +4,10 @@ import base64
 import hashlib
 from html import escape
 import re
+import unicodedata
 from urllib.parse import quote
+
+from download_manifest import validate_manifest
 
 
 GIB = 1 << 30
@@ -17,6 +20,7 @@ ISSUES = {
     "duplicate_file": "This file appears more than once in the inventory.",
     "conflicting_size": "The inventory lists conflicting byte sizes for a file.",
     "invalid_size": "A listed file size is invalid.",
+    "invalid_sha256": "A listed SHA-256 digest is invalid.",
     "unknown_size": "The inventory does not include the size of every file.",
 }
 
@@ -43,7 +47,20 @@ def _field(label, field_id, size, reserve=False):
             f'title="{size:,} bytes" readonly><span>GiB</span></span></label>')
 
 
-def _choice(item, pinned_url):
+def _selection(item, plan):
+    if item["verdict"] == "unknown" or item["issues"] or item["total_bytes"] is None:
+        return [], "Resolve the inventory warnings before selecting this set."
+    files = [{"path": file["path"], "size_bytes": file["size_bytes"], "sha256": file.get("sha256")}
+             for file in item["files"]]
+    try:
+        result = validate_manifest({"schema_version": 1, "repo_id": plan["repo_id"], "revision": plan["revision"],
+                                    "files": files})
+    except ValueError as error:
+        return [], str(error)
+    return result["files"], ""
+
+
+def _choice(item, pinned_url, plan, primary, path_order):
     total = item["total_bytes"]
     status = item["verdict"]
     delta = ""
@@ -54,6 +71,8 @@ def _choice(item, pinned_url):
     size = "Size unknown" if total is None else _quantity(total)
     data_size = "" if total is None else str(total)
     items = item["files"]
+    valid_files, problem = _selection(item, plan)
+    validated = {file["path"]: file for file in valid_files}
     n_files = f'{len(items)} {"file" if len(items) == 1 else "files"}'
     notes = [ISSUES.get(issue, str(issue).replace("_", " ")) for issue in item["issues"]]
     if item.get("missing_parts"):
@@ -69,7 +88,20 @@ def _choice(item, pinned_url):
             display_path = f'<a href="{url}" target="_blank" rel="noopener noreferrer">{display_path}</a>'
         exact = file["size_bytes"]
         file_size = "Unknown" if exact is None else f"{exact:,}"
-        file_rows.append(f'<tr><td>{display_path}</td><td>{file_size}</td></tr>')
+        attributes = ""
+        if path in validated:
+            file = validated[path]
+            folded = "/".join(unicodedata.normalize("NFC", part).casefold() for part in path.split("/"))
+            attributes = (f' data-order="{path_order[path]}" data-key="{escape(folded)}"'
+                          f' data-bytes="{file["size_bytes"]}" data-sha="{escape(file["sha256"] or "")}"')
+        file_rows.append(f'<tr{attributes}><td>{display_path}</td><td>{file_size}</td></tr>')
+    control = "radio" if primary else "checkbox"
+    action = "Use as main model" if primary else "Include auxiliary files"
+    name_attr = ' name="primary-choice"' if primary else ""
+    disabled = " disabled" if problem else ""
+    problem_text = f'<span class="why-disabled">{escape(problem)}</span>' if problem else ""
+    picker = (f'<div class="picker" hidden><label><input class="pick-set" type="{control}"{name_attr}{disabled}>'
+              f'{action}<span class="sr-only"> · {escape(item["name"])}</span></label>{problem_text}</div>')
     return (
         f'<details class="choice" name="selected-gguf" data-size="{data_size}" '
         f'data-known="{int(status != "unknown" and total is not None)}" data-status="{status}">'
@@ -78,7 +110,7 @@ def _choice(item, pinned_url):
         f'<small>{n_files} · {size}</small></span>'
         f'<span class="decision"><span class="badge">{STATUS[status]}</span>'
         f'<small class="delta">{delta}</small></span></summary>'
-        f'<div class="file-list">{warning_block}<table><caption>Files in this set</caption>'
+        f'<div class="file-list">{picker}{warning_block}<table><caption>Files in this set</caption>'
         '<thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead>'
         f'<tbody>{"".join(file_rows)}</tbody></table></div></details>'
     )
@@ -93,6 +125,10 @@ _SCRIPT = r"""
     section, rows: [...section.querySelectorAll('.choice')]
   }));
   const labels = {fits:'Fits',shortfall:'Short on disk',unknown:'Unknown',unset:'Awaiting budget'};
+  const selection = el('selection');
+  let main = null;
+  const auxiliaries = new Set();
+  let files = [], total = 0n, collision = false;
   function bytes(field, roundUp) {
     const value = field.value.trim();
     if (value === field.defaultValue) return BigInt(field.dataset.bytes);
@@ -107,6 +143,105 @@ _SCRIPT = r"""
     const h = (size * 100n + gib / 2n) / gib;
     return (h / 100n).toLocaleString('en-US') + '.' + String(h % 100n).padStart(2,'0') + ' GiB';
   }
+  // The Python validator supplies canonical component keys and path sort order.
+  function compatiblePath(tree, path, folded) {
+    const names = path.split('/'), keys = folded.split('/');
+    for (let i = 0; i < names.length; i++) {
+      const directory = i + 1 < names.length;
+      let child = tree.get(keys[i]);
+      if (child && (child.name !== names[i] || Boolean(child.children) !== directory)) return false;
+      if (!child) {
+        child = {name:names[i],children:directory ? new Map() : null};
+        tree.set(keys[i], child);
+      }
+      tree = child.children;
+    }
+    return true;
+  }
+  function selectedBudget() {
+    let message;
+    if (collision) message = 'Some selected paths conflict on disk. Change your selection.';
+    else if (!main) message = 'Open a model file set and choose it as the main model.';
+    else {
+      const capacity = bytes(free,false), keep = bytes(reserve,true);
+      if (capacity === null || keep === null) message = 'Enter a valid budget to compare this selection.';
+      else {
+        const change = capacity - keep - total;
+        message = change < 0n ? 'Short on disk · ' + quantity(-change) + ' short' :
+          'Fits · ' + quantity(change) + ' left after reserve';
+      }
+    }
+    el('selection-status').textContent = message;
+  }
+  function selectFiles() {
+    total = 0n;
+    collision = false;
+    const roots = new Map(), unique = new Map(), fragment = document.createDocumentFragment();
+    const picked = main ? [main,...auxiliaries] : [...auxiliaries];
+    for (const choice of picked) {
+      const title = document.createElement('h3'), list = document.createElement('ul');
+      title.textContent = choice.querySelector('.name').textContent;
+      for (const row of choice.querySelectorAll('tr[data-bytes]')) {
+        const path = row.querySelector('bdi').textContent;
+        const {bytes:size, sha, order, key} = row.dataset;
+        if (!compatiblePath(roots,path,key)) collision = true;
+        const prior = unique.get(path);
+        if (!prior) {
+          unique.set(path,{path,size,sha,order:Number(order)});
+          total += BigInt(size);
+        } else if (prior.size !== size || prior.sha !== sha) {
+          collision = true;
+        }
+        const item = document.createElement('li');
+        item.textContent = path;
+        list.append(item);
+      }
+      fragment.append(title,list);
+    }
+    files = [...unique.values()].sort((a,b) => a.order - b.order);
+    el('selected-paths').replaceChildren(fragment);
+    const size = el('selection-total');
+    size.hidden = !picked.length || collision;
+    size.textContent = files.length + (files.length === 1 ? ' file' : ' files') + ' · ' + quantity(total);
+    size.title = total.toLocaleString('en-US') + ' bytes';
+    el('download-list').disabled = !main || collision;
+    el('clear-selection').disabled = !picked.length;
+    selectedBudget();
+  }
+  selection.hidden = false;
+  for (const picker of document.querySelectorAll('.picker')) picker.hidden = false;
+  el('choices').addEventListener('change', event => {
+    const input = event.target;
+    if (!input.matches('.pick-set') || input.disabled) return;
+    const choice = input.closest('.choice');
+    if (input.type === 'radio') main = choice;
+    else if (input.checked) auxiliaries.add(choice);
+    else auxiliaries.delete(choice);
+    selectFiles();
+  });
+  el('clear-selection').addEventListener('click', () => {
+    if (main) main.querySelector('.pick-set').checked = false;
+    for (const row of auxiliaries) row.querySelector('.pick-set').checked = false;
+    auxiliaries.clear();
+    main = null;
+    selectFiles();
+  });
+  el('download-list').addEventListener('click', () => {
+    if (!main || collision) return;
+    // Preserve the manifest's integer type, including byte sizes above 2^53.
+    const entries = files.map(({path,size,sha}) => '    {"path":' + JSON.stringify(path) +
+      ',"size_bytes":' + BigInt(size).toString() + ',"sha256":' + JSON.stringify(sha || null) + '}');
+    const json = '{\n  "schema_version":1,\n  "repo_id":' + JSON.stringify(selection.dataset.repo) +
+      ',\n  "revision":' + JSON.stringify(selection.dataset.revision || null) +
+      ',\n  "files":[\n' + entries.join(',\n') + '\n  ]\n}\n';
+    const url = URL.createObjectURL(new Blob([json],{type:'application/json;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'gguf-file-list.json';
+    document.body.append(link);
+    try { link.click(); }
+    finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url),1000); }
+  });
   function filter() {
     const query = el('search').value.trim().toLowerCase();
     const status = el('filter').value;
@@ -147,6 +282,7 @@ _SCRIPT = r"""
         (delta < 0n ? quantity(-delta) + ' short' : quantity(delta) + ' left') : '';
     }
     filter();
+    selectedBudget();
   }
   for (const field of [free,reserve]) {
     field.readOnly = false;
@@ -190,6 +326,12 @@ summary::before{content:'▸';color:var(--teal)}details[open]>summary::before{co
 [data-status=fits] .badge{color:#185842;background:#d3eddd}[data-status=shortfall] .badge{color:#75381e;background:#f9e2ca}
 .file-list{border-top:1px solid var(--line);padding:.7rem}.warnings{color:#804322;padding-left:1.4rem}
 .file-list a{color:var(--teal);text-underline-offset:.15em}
+.picker{padding:.4rem 0 .65rem}.picker label{display:inline-flex;align-items:center;gap:.45rem;font-weight:650}
+.pick-set{width:auto;accent-color:var(--teal)}.why-disabled{display:block;color:var(--muted);font-size:.85rem}
+#selection-status{margin:.55rem 0}#selection-total{font-weight:700}#selected-paths{max-height:18rem;overflow:auto;overflow-wrap:anywhere}
+#selected-paths h3{margin:.5rem 0 .1rem;font-size:.85rem}#selected-paths ul{margin:.2rem 0;padding-left:1.3rem;font:.8rem/1.5 ui-monospace,monospace}
+#download-list{background:var(--teal);color:white;margin-top:.65rem}button:disabled{opacity:.55;cursor:default}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 table{width:100%;border-collapse:collapse;table-layout:fixed}caption{text-align:left;font-weight:650}th,td{padding:.4rem .2rem;text-align:left;vertical-align:top;font-size:.88rem}
 td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monospace,monospace}th:last-child,td:last-child{text-align:right;width:clamp(6rem,27%,14rem)}
 .files-note{font-size:.9rem;margin:.3rem 0}.warning{color:#65351f!important;margin:.5rem 0}
@@ -213,11 +355,13 @@ def render_download_report(plan):
                 and re.fullmatch(r"[0-9a-fA-F]{40}", revision)):
             pinned_url = f'https://huggingface.co/{quote(plan["repo_id"], safe="/")}/blob/{revision}/'
     parts = []
+    paths = sorted({file["path"] for item in plan["candidates"] + plan["auxiliary"] for file in item["files"]})
+    path_order = {path: index for index, path in enumerate(paths)}
     for key, title in [("candidates", "Model file sets"), ("auxiliary", "Auxiliary file sets")]:
         sets = plan[key]
         if not sets:
             continue
-        body = "".join(_choice(choice, pinned_url) for choice in sets)
+        body = "".join(_choice(choice, pinned_url, plan, key == "candidates", path_order) for choice in sets)
         note = ('<p class="files-note">These files may be required by a model or runtime. '
                 'Their sizes are evaluated separately.</p>' if key == "auxiliary" else "")
         parts.append(f'<section class="sets" id="{key}"><div class="section-title"><h2>{title}</h2>'
@@ -235,6 +379,12 @@ def render_download_report(plan):
 <div class="capacity"><span>Available after reserve</span><strong id="usable">{_quantity(plan["usable_bytes"])}</strong></div></div>
 <p class="warning" id="budget-error" role="alert" hidden>Enter nonnegative decimal GiB amounts with up to nine decimal places, within 2⁶³−1 bytes.</p>
 <p>Each set is compared with this budget individually. Runtime RAM and VRAM requirements are unknown.</p></section>
+<section id="selection" hidden data-repo="{repo}" data-revision="{escape(revision or '')}" aria-labelledby="selection-heading">
+<div class="budget-top"><h2 id="selection-heading">Your download</h2><button id="clear-selection" type="button" disabled>Clear selection</button></div>
+<p id="selection-status" role="status">Open a model file set and choose it as the main model.</p>
+<p id="selection-total" hidden></p><div id="selected-paths"></div>
+<button id="download-list" type="button" disabled>Download file list</button>
+</section>
 <div class="filters" id="filters" hidden><label>Find a file set<input type="search" id="search" autocomplete="off" placeholder="Name or quantization"></label>
 <label>Disk fit<select id="filter"><option value="">All verdicts</option><option value="fits">Fits</option>
 <option value="shortfall">Short on disk</option><option value="unknown">Unknown</option></select></label><output id="matches" aria-live="polite"></output></div>
