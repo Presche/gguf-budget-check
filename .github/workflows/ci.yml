@@ -21,3 +21,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest -v
+      - name: Check generated planner examples
+        run: python scripts/build_planner_examples.py --check
+      - uses: actions/setup-node@v6
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        with:
+          node-version: '22'
+      - name: Verify offline file selection and content hashes in Chrome
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        env:
+          GGUF_BROWSER: /usr/bin/google-chrome
+        run: node --test scripts/test-browser-verification.mjs

@@ -3,6 +3,8 @@
 import base64
 import hashlib
 from html import escape
+import json
+from pathlib import Path
 import re
 import unicodedata
 from urllib.parse import quote
@@ -126,6 +128,7 @@ _SCRIPT = r"""
   }));
   const labels = {fits:'Fits',shortfall:'Short on disk',unknown:'Unknown',unset:'Awaiting budget'};
   const selection = el('selection');
+  const verification = createDownloadVerification(DOWNLOAD_VERIFIER_WORKER);
   let main = null;
   const auxiliaries = new Set();
   let files = [], total = 0n, collision = false;
@@ -205,6 +208,7 @@ _SCRIPT = r"""
     size.textContent = files.length + (files.length === 1 ? ' file' : ' files') + ' · ' + quantity(total);
     size.title = total.toLocaleString('en-US') + ' bytes';
     el('download-list').disabled = !main || collision;
+    verification.setSelection(main && !collision ? files : []);
     el('clear-selection').disabled = !picked.length;
     selectedBudget();
   }
@@ -331,6 +335,14 @@ summary::before{content:'▸';color:var(--teal)}details[open]>summary::before{co
 #selection-status{margin:.55rem 0}#selection-total{font-weight:700}#selected-paths{max-height:18rem;overflow:auto;overflow-wrap:anywhere}
 #selected-paths h3{margin:.5rem 0 .1rem;font-size:.85rem}#selected-paths ul{margin:.2rem 0;padding-left:1.3rem;font:.8rem/1.5 ui-monospace,monospace}
 #download-list{background:var(--teal);color:white;margin-top:.65rem}button:disabled{opacity:.55;cursor:default}
+#verification label{display:grid;gap:.35rem;font-size:.9rem;font-weight:650}
+.verify-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr));gap:.8rem;margin:.85rem 0}
+#verification input[type=file]{font:400 .85rem system-ui,sans-serif;max-width:100%}
+#verify-status{overflow-wrap:anywhere;color:var(--muted)}#verify-status:not(:empty){margin:.6rem 0}
+#verify-pages{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:.5rem}
+#verify-results td:last-child{font:inherit;font-size:.84rem}
+#verify-results tr:is([data-result=matched],[data-result=size-only]) td:last-child{color:#185842}
+#verify-results tr:is([data-result=wrong-size],[data-result=wrong-digest],[data-result=missing],[data-result=ambiguous],[data-result=unreadable]) td:last-child{color:#75381e}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 table{width:100%;border-collapse:collapse;table-layout:fixed}caption{text-align:left;font-weight:650}th,td{padding:.4rem .2rem;text-align:left;vertical-align:top;font-size:.88rem}
 td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monospace,monospace}th:last-child,td:last-child{text-align:right;width:clamp(6rem,27%,14rem)}
@@ -341,8 +353,13 @@ td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monosp
 
 def render_download_report(plan):
     """Return an offline HTML report. All inventory strings go into text nodes."""
-    script_hash = base64.b64encode(hashlib.sha256(_SCRIPT.encode()).digest()).decode()
-    csp = ("default-src 'none'; base-uri 'none'; form-action 'none'; "
+    browser = Path(__file__).resolve().parent / "browser"
+    worker = (browser / "download-verifier-worker.js").read_text(encoding="utf-8")
+    interface = (browser / "download-verification.js").read_text(encoding="utf-8")
+    worker_literal = json.dumps(worker).replace("<", r"\u003c")
+    script = f"const DOWNLOAD_VERIFIER_WORKER = {worker_literal};\n{interface}\n{_SCRIPT}"
+    script_hash = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    csp = ("default-src 'none'; base-uri 'none'; form-action 'none'; worker-src blob:; "
            f"style-src 'unsafe-inline'; script-src 'sha256-{script_hash}'")
     repo = escape(plan["repo_id"])
     revision = plan.get("revision")
@@ -385,8 +402,17 @@ def render_download_report(plan):
 <p id="selection-total" hidden></p><div id="selected-paths"></div>
 <button id="download-list" type="button" disabled>Download file list</button>
 </section>
+<section id="verification" aria-labelledby="verify-heading" hidden>
+<div class="section-title"><h2 id="verify-heading">Check downloaded files</h2><button id="verify-cancel" type="button" hidden>Cancel check</button></div>
+<p class="files-note">Check files on this device against your selection. Choose individual files by name or the model folder containing the listed paths. Files with an expected SHA-256 are checked by content.</p>
+<div class="verify-inputs"><label>Choose files<input id="verify-files" type="file" multiple></label>
+<label id="verify-folder-label">Choose model folder<input id="verify-folder" type="file" webkitdirectory multiple></label></div>
+<p id="verify-status" role="status"></p>
+<div id="verify-results" hidden><table><thead><tr><th scope="col">Expected file</th><th scope="col">Check result</th></tr></thead><tbody id="verify-rows"></tbody></table>
+<div id="verify-pages" hidden><button id="verify-prev" type="button">Previous</button><span id="verify-range" aria-live="polite"></span><button id="verify-next" type="button">Next</button></div></div>
+</section>
 <div class="filters" id="filters" hidden><label>Find a file set<input type="search" id="search" autocomplete="off" placeholder="Name or quantization"></label>
 <label>Disk fit<select id="filter"><option value="">All verdicts</option><option value="fits">Fits</option>
 <option value="shortfall">Short on disk</option><option value="unknown">Unknown</option></select></label><output id="matches" aria-live="polite"></output></div>
-<div id="choices">{"".join(parts)}</div></main><script>{_SCRIPT}</script></body></html>
+<div id="choices">{"".join(parts)}</div></main><script>{script}</script></body></html>
 """
