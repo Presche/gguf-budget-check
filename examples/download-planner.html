@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-HwGHjjScQYrTZXU+0WsKrT3A1sCwsALeTkvqJGwSkHU='"><title>GGUF download planner</title><style>:root{color-scheme:light;--ink:#172e30;--muted:#476366;--line:#bed0ca;--paper:#fffef8;--teal:#075f53;font:16px/1.5 system-ui,sans-serif;background:#eaf0e9;color:var(--ink)}
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; worker-src blob:; style-src 'unsafe-inline'; script-src 'sha256-mthlatIPRCzMScSbp40g6Xi1pB74xUwK7UGlxIExAxQ='"><title>GGUF download planner</title><style>:root{color-scheme:light;--ink:#172e30;--muted:#476366;--line:#bed0ca;--paper:#fffef8;--teal:#075f53;font:16px/1.5 system-ui,sans-serif;background:#eaf0e9;color:var(--ink)}
 *{box-sizing:border-box}[hidden]{display:none!important}body{max-width:66rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
 h1,h2,p{margin:0}h1{font-size:clamp(2rem,5vw,3.3rem);line-height:1.05;letter-spacing:-.045em}h2{font-size:1.25rem}
 header{margin-bottom:1.3rem}.source{margin:.7rem 0 0;color:var(--muted);overflow-wrap:anywhere}.source bdi{font-family:ui-monospace,monospace}
@@ -28,6 +28,14 @@ summary::before{content:'▸';color:var(--teal)}details[open]>summary::before{co
 #selection-status{margin:.55rem 0}#selection-total{font-weight:700}#selected-paths{max-height:18rem;overflow:auto;overflow-wrap:anywhere}
 #selected-paths h3{margin:.5rem 0 .1rem;font-size:.85rem}#selected-paths ul{margin:.2rem 0;padding-left:1.3rem;font:.8rem/1.5 ui-monospace,monospace}
 #download-list{background:var(--teal);color:white;margin-top:.65rem}button:disabled{opacity:.55;cursor:default}
+#verification label{display:grid;gap:.35rem;font-size:.9rem;font-weight:650}
+.verify-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr));gap:.8rem;margin:.85rem 0}
+#verification input[type=file]{font:400 .85rem system-ui,sans-serif;max-width:100%}
+#verify-status{overflow-wrap:anywhere;color:var(--muted)}#verify-status:not(:empty){margin:.6rem 0}
+#verify-pages{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:.5rem}
+#verify-results td:last-child{font:inherit;font-size:.84rem}
+#verify-results tr:is([data-result=matched],[data-result=size-only]) td:last-child{color:#185842}
+#verify-results tr:is([data-result=wrong-size],[data-result=wrong-digest],[data-result=missing],[data-result=ambiguous],[data-result=unreadable]) td:last-child{color:#75381e}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 table{width:100%;border-collapse:collapse;table-layout:fixed}caption{text-align:left;font-weight:650}th,td{padding:.4rem .2rem;text-align:left;vertical-align:top;font-size:.88rem}
 td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monospace,monospace}th:last-child,td:last-child{text-align:right;width:clamp(6rem,27%,14rem)}
@@ -45,10 +53,204 @@ td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monosp
 <p id="selection-total" hidden></p><div id="selected-paths"></div>
 <button id="download-list" type="button" disabled>Download file list</button>
 </section>
+<section id="verification" aria-labelledby="verify-heading" hidden>
+<div class="section-title"><h2 id="verify-heading">Check downloaded files</h2><button id="verify-cancel" type="button" hidden>Cancel check</button></div>
+<p class="files-note">Check files on this device against your selection. Choose individual files by name or the model folder containing the listed paths. Files with an expected SHA-256 are checked by content.</p>
+<div class="verify-inputs"><label>Choose files<input id="verify-files" type="file" multiple></label>
+<label id="verify-folder-label">Choose model folder<input id="verify-folder" type="file" webkitdirectory multiple></label></div>
+<p id="verify-status" role="status"></p>
+<div id="verify-results" hidden><table><thead><tr><th scope="col">Expected file</th><th scope="col">Check result</th></tr></thead><tbody id="verify-rows"></tbody></table>
+<div id="verify-pages" hidden><button id="verify-prev" type="button">Previous</button><span id="verify-range" aria-live="polite"></span><button id="verify-next" type="button">Next</button></div></div>
+</section>
 <div class="filters" id="filters" hidden><label>Find a file set<input type="search" id="search" autocomplete="off" placeholder="Name or quantization"></label>
 <label>Disk fit<select id="filter"><option value="">All verdicts</option><option value="fits">Fits</option>
 <option value="shortfall">Short on disk</option><option value="unknown">Unknown</option></select></label><output id="matches" aria-live="polite"></output></div>
-<div id="choices"><section class="sets" id="candidates"><div class="section-title"><h2>Model file sets</h2><span>4</span></div><details class="choice" name="selected-gguf" data-size="" data-known="0" data-status="unknown"><summary><span class="identity"><strong class="name"><bdi>F16/Trail-7B-F16.gguf</bdi></strong><small>1 file · Size unknown</small></span><span class="decision"><span class="badge">Unknown</span><small class="delta"></small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice" disabled>Use as main model<span class="sr-only"> · F16/Trail-7B-F16.gguf</span></label><span class="why-disabled">Resolve the inventory warnings before selecting this set.</span></div><ul class="warnings"><li>Missing shards: 1</li><li>The inventory contains an incomplete shard set.</li></ul><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr><td><bdi>F16/Trail-7B-F16-00001-of-00002.gguf</bdi></td><td>7,516,192,768</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="6979321856" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Q6_K/Trail-7B-Q6_K.gguf</bdi></strong><small>2 files · 6.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">1.50 GiB left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice">Use as main model<span class="sr-only"> · Q6_K/Trail-7B-Q6_K.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="1" data-key="q6_k/trail-7b-q6_k-00001-of-00002.gguf" data-bytes="4294967296" data-sha=""><td><bdi>Q6_K/Trail-7B-Q6_K-00001-of-00002.gguf</bdi></td><td>4,294,967,296</td></tr><tr data-order="2" data-key="q6_k/trail-7b-q6_k-00002-of-00002.gguf" data-bytes="2684354560" data-sha=""><td><bdi>Q6_K/Trail-7B-Q6_K-00002-of-00002.gguf</bdi></td><td>2,684,354,560</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="4831838208" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Trail-7B-Q4_K_M.gguf</bdi></strong><small>1 file · 4.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">3.50 GiB left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice">Use as main model<span class="sr-only"> · Trail-7B-Q4_K_M.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="3" data-key="trail-7b-q4_k_m.gguf" data-bytes="4831838208" data-sha=""><td><bdi>Trail-7B-Q4_K_M.gguf</bdi></td><td>4,831,838,208</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="8589934592" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Trail-7B-Q8_0.gguf</bdi></strong><small>1 file · 8.00 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">0 B left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice">Use as main model<span class="sr-only"> · Trail-7B-Q8_0.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="4" data-key="trail-7b-q8_0.gguf" data-bytes="8589934592" data-sha=""><td><bdi>Trail-7B-Q8_0.gguf</bdi></td><td>8,589,934,592</td></tr></tbody></table></div></details></section><section class="sets" id="auxiliary"><div class="section-title"><h2>Auxiliary file sets</h2><span>1</span></div><p class="files-note">These files may be required by a model or runtime. Their sizes are evaluated separately.</p><details class="choice" name="selected-gguf" data-size="536870912" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>mmproj-Trail-f16.gguf</bdi></strong><small>1 file · 0.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">7.50 GiB left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="checkbox">Include auxiliary files<span class="sr-only"> · mmproj-Trail-f16.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="5" data-key="mmproj-trail-f16.gguf" data-bytes="536870912" data-sha=""><td><bdi>mmproj-Trail-f16.gguf</bdi></td><td>536,870,912</td></tr></tbody></table></div></details></section></div></main><script>(() => {
+<div id="choices"><section class="sets" id="candidates"><div class="section-title"><h2>Model file sets</h2><span>4</span></div><details class="choice" name="selected-gguf" data-size="" data-known="0" data-status="unknown"><summary><span class="identity"><strong class="name"><bdi>F16/Trail-7B-F16.gguf</bdi></strong><small>1 file · Size unknown</small></span><span class="decision"><span class="badge">Unknown</span><small class="delta"></small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice" disabled>Use as main model<span class="sr-only"> · F16/Trail-7B-F16.gguf</span></label><span class="why-disabled">Resolve the inventory warnings before selecting this set.</span></div><ul class="warnings"><li>Missing shards: 1</li><li>The inventory contains an incomplete shard set.</li></ul><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr><td><bdi>F16/Trail-7B-F16-00001-of-00002.gguf</bdi></td><td>7,516,192,768</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="6979321856" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Q6_K/Trail-7B-Q6_K.gguf</bdi></strong><small>2 files · 6.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">1.50 GiB left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice">Use as main model<span class="sr-only"> · Q6_K/Trail-7B-Q6_K.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="1" data-key="q6_k/trail-7b-q6_k-00001-of-00002.gguf" data-bytes="4294967296" data-sha=""><td><bdi>Q6_K/Trail-7B-Q6_K-00001-of-00002.gguf</bdi></td><td>4,294,967,296</td></tr><tr data-order="2" data-key="q6_k/trail-7b-q6_k-00002-of-00002.gguf" data-bytes="2684354560" data-sha=""><td><bdi>Q6_K/Trail-7B-Q6_K-00002-of-00002.gguf</bdi></td><td>2,684,354,560</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="4831838208" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Trail-7B-Q4_K_M.gguf</bdi></strong><small>1 file · 4.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">3.50 GiB left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice">Use as main model<span class="sr-only"> · Trail-7B-Q4_K_M.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="3" data-key="trail-7b-q4_k_m.gguf" data-bytes="4831838208" data-sha=""><td><bdi>Trail-7B-Q4_K_M.gguf</bdi></td><td>4,831,838,208</td></tr></tbody></table></div></details><details class="choice" name="selected-gguf" data-size="8589934592" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>Trail-7B-Q8_0.gguf</bdi></strong><small>1 file · 8.00 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">0 B left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice">Use as main model<span class="sr-only"> · Trail-7B-Q8_0.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="4" data-key="trail-7b-q8_0.gguf" data-bytes="8589934592" data-sha=""><td><bdi>Trail-7B-Q8_0.gguf</bdi></td><td>8,589,934,592</td></tr></tbody></table></div></details></section><section class="sets" id="auxiliary"><div class="section-title"><h2>Auxiliary file sets</h2><span>1</span></div><p class="files-note">These files may be required by a model or runtime. Their sizes are evaluated separately.</p><details class="choice" name="selected-gguf" data-size="536870912" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>mmproj-Trail-f16.gguf</bdi></strong><small>1 file · 0.50 GiB</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">7.50 GiB left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="checkbox">Include auxiliary files<span class="sr-only"> · mmproj-Trail-f16.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="5" data-key="mmproj-trail-f16.gguf" data-bytes="536870912" data-sha=""><td><bdi>mmproj-Trail-f16.gguf</bdi></td><td>536,870,912</td></tr></tbody></table></div></details></section></div></main><script>const DOWNLOAD_VERIFIER_WORKER = "'use strict';\n\n// SHA-256, FIPS 180-4 sections 4.2.2, 5.1.1 and 6.2.2.\n// Each non-final read consists of complete 64-byte blocks.\nconst chunkBytes = 2 * 1024 * 1024;\nconst roundConstants = Uint32Array.of(\n  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,\n  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,\n  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,\n  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,\n  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,\n  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,\n  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,\n  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,\n);\n\nfunction rotateRight(word, distance) {\n  return (word >>> distance) | (word \u003c\u003c (32 - distance));\n}\n\nfunction compressBlocks(state, words, view) {\n  for (let offset = 0; offset + 64 \u003c= view.byteLength; offset += 64) {\n    for (let i = 0; i \u003c 16; i++) words[i] = view.getUint32(offset + 4 * i);\n    for (let i = 16; i \u003c 64; i++) {\n      const x = words[i - 15], y = words[i - 2];\n      const sigma0 = rotateRight(x, 7) ^ rotateRight(x, 18) ^ (x >>> 3);\n      const sigma1 = rotateRight(y, 17) ^ rotateRight(y, 19) ^ (y >>> 10);\n      words[i] = words[i - 16] + sigma0 + words[i - 7] + sigma1;\n    }\n    let a = state[0], b = state[1], c = state[2], d = state[3];\n    let e = state[4], f = state[5], g = state[6], h = state[7];\n    for (let i = 0; i \u003c 64; i++) {\n      const upper1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);\n      const choice = (e & f) ^ (~e & g);\n      const t1 = (h + upper1 + choice + roundConstants[i] + words[i]) >>> 0;\n      const upper0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22);\n      const majority = (a & b) ^ (a & c) ^ (b & c);\n      const t2 = (upper0 + majority) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0;\n      d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    state[0] += a; state[1] += b; state[2] += c; state[3] += d;\n    state[4] += e; state[5] += f; state[6] += g; state[7] += h;\n  }\n}\n\nfunction padTail(tail, totalBytes) {\n  const padded = new Uint8Array(tail.length \u003c 56 ? 64 : 128);\n  padded.set(tail);\n  padded[tail.length] = 0x80;\n  const view = new DataView(padded.buffer);\n  // The 64-bit bit count is split before using 32-bit operations.\n  view.setUint32(padded.length - 8, Math.floor(totalBytes / 0x20000000));\n  view.setUint32(padded.length - 4, (totalBytes % 0x20000000) * 8);\n  return view;\n}\n\nasync function hashFile(file) {\n  const size = file?.size;\n  if (!Number.isSafeInteger(size) || size \u003c 0 || typeof file.slice !== 'function') throw new Error();\n  const state = Uint32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,\n    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19);\n  const words = new Uint32Array(64);\n  let tail = new Uint8Array(0);\n  for (let offset = 0; offset \u003c size;) {\n    const end = offset + Math.min(chunkBytes, size - offset);\n    const buffer = await file.slice(offset, end).arrayBuffer();\n    if (buffer.byteLength !== end - offset) throw new Error();\n    compressBlocks(state, words, new DataView(buffer));\n    if (end === size) tail = new Uint8Array(buffer, buffer.byteLength - buffer.byteLength % 64).slice();\n    offset = end;\n    self.postMessage({ type: 'progress', bytes: offset });\n  }\n  compressBlocks(state, words, padTail(tail, size));\n  return Array.from(state, value => value.toString(16).padStart(8, '0')).join('');\n}\n\nlet busy = false;\nself.onmessage = async ({ data }) => {\n  if (busy) return;\n  busy = true;\n  try {\n    if (data?.type !== 'hash') throw new Error();\n    self.postMessage({ type: 'done', sha256: await hashFile(data.file) });\n  } catch {\n    self.postMessage({ type: 'error' });\n  } finally {\n    busy = false;\n  }\n};\n";
+function createDownloadVerification(workerSource) {
+  const el = id => document.getElementById(id);
+  const panel = el('verification'), output = el('verify-status'), table = el('verify-results');
+  const fileInput = el('verify-files'), folderInput = el('verify-folder');
+  const previous = el('verify-prev'), next = el('verify-next'), cancel = el('verify-cancel');
+  const pageSize = 50;
+  const labels = {
+    pending: 'Pending', checking: 'Checking SHA-256', matched: 'SHA-256 matched',
+    'size-only': 'Size only · no expected SHA-256', 'wrong-size': 'Wrong size',
+    'wrong-digest': 'SHA-256 mismatch', missing: 'Missing', ambiguous: 'Ambiguous name',
+    unreadable: 'Could not verify'
+  };
+  let members = [], results = [], page = 0, active = null;
+  const visible = new Map();
+  const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  function display(row, result) {
+    row.dataset.result = result?.state || 'pending';
+    row.cells[1].textContent = labels[row.dataset.result] + (result?.note ? ' · ' + result.note : '');
+  }
+  function renderPage() {
+    const start = page * pageSize, end = Math.min(start + pageSize, members.length);
+    const fragment = document.createDocumentFragment();
+    visible.clear();
+    for (let i = start; i < end; i++) {
+      const row = document.createElement('tr');
+      row.insertCell().textContent = members[i].path;
+      row.insertCell();
+      display(row, results[i]);
+      visible.set(i, row);
+      fragment.append(row);
+    }
+    el('verify-rows').replaceChildren(fragment);
+    el('verify-range').textContent = (start + 1) + '–' + end + ' of ' + members.length;
+    previous.disabled = page === 0;
+    next.disabled = end >= members.length;
+    el('verify-pages').hidden = members.length <= pageSize;
+  }
+  previous.addEventListener('click', () => { if (page > 0) { page--; renderPage(); } });
+  next.addEventListener('click', () => {
+    if ((page + 1) * pageSize < members.length) { page++; renderPage(); }
+  });
+  function mark(index, state, note = '') {
+    results[index] = {state, note};
+    const row = visible.get(index);
+    if (row) display(row, results[index]);
+  }
+  function closeWorker(job) {
+    if (job.worker) job.worker.terminate();
+    if (job.url) URL.revokeObjectURL(job.url);
+    job.worker = job.url = null;
+    if (job.finishHash) job.finishHash(null);
+  }
+  function reset() {
+    const old = active;
+    active = null;
+    if (old) closeWorker(old);
+    results = [];
+    page = 0;
+    visible.clear();
+    el('verify-rows').replaceChildren();
+    table.hidden = cancel.hidden = true;
+    output.textContent = '';
+  }
+  cancel.addEventListener('click', () => {
+    reset();
+    output.textContent = 'Cancelled. Choose files or a folder to check again.';
+    fileInput.focus();
+  });
+
+  function digest(job, file, progress) {
+    if (job.workerFailed) return Promise.resolve(null);
+    try {
+      if (!job.worker) {
+        job.url = URL.createObjectURL(new Blob([workerSource], {type:'text/javascript'}));
+        job.worker = new Worker(job.url);
+      }
+    } catch {
+      job.workerFailed = true;
+      closeWorker(job);
+      return Promise.resolve(null);
+    }
+    return new Promise(resolve => {
+      const worker = job.worker;
+      job.finishHash = value => {
+        job.finishHash = null;
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
+        resolve(value);
+      };
+      worker.onmessage = ({data}) => {
+        if (active !== job) return;
+        if (data?.type === 'progress') progress(data.bytes);
+        else if (data?.type === 'done' && /^[0-9a-f]{64}$/.test(data.sha256)) job.finishHash(data.sha256);
+        else job.finishHash(null);
+      };
+      worker.onerror = worker.onmessageerror = () => {
+        job.workerFailed = true;
+        closeWorker(job);
+      };
+      try { worker.postMessage({type:'hash', file}); }
+      catch { closeWorker(job); }
+    });
+  }
+  const basename = path => path.slice(path.lastIndexOf('/') + 1);
+  async function verify(chosen, folder) {
+    reset();
+    const job = {worker:null, url:null, finishHash:null, workerFailed:false};
+    active = job;
+    cancel.hidden = table.hidden = false;
+    renderPage();
+    output.textContent = 'Checking selected files…';
+    const expected = new Map(), local = new Map();
+    const matchKey = path => folder ? path : basename(path);
+    for (const member of members) {
+      const key = matchKey(member.path);
+      expected.set(key, (expected.get(key) || 0) + 1);
+    }
+    for (let i = 0; i < chosen.length; i++) {
+      if (i && i % 512 === 0) { await pause(); if (active !== job) return; }
+      const file = chosen[i], relative = file.webkitRelativePath || '';
+      const slash = relative.indexOf('/');
+      const key = folder ? (slash > 0 ? relative.slice(slash + 1) : '') : file.name;
+      if (expected.has(key)) local.set(key, local.has(key) ? null : file);
+    }
+    chosen = null;
+    const counts = new Map();
+    for (let i = 0; i < members.length; i++) {
+      if (i && i % 256 === 0) { await pause(); if (active !== job) return; }
+      const member = members[i], key = matchKey(member.path), file = local.get(key);
+      let state, note = '';
+      if (expected.get(key) > 1) {
+        state = 'ambiguous'; note = 'Selected paths share this filename. Choose the model folder.';
+      } else if (file === null) {
+        state = 'ambiguous'; note = folder ? 'Multiple files have this relative path.' : 'Multiple chosen files have this name. Choose the model folder.';
+      } else if (!file) {
+        state = 'missing';
+      } else if (!Number.isSafeInteger(file.size) || file.size < 0) {
+        state = 'unreadable'; note = 'Browser could not report an exact byte count.';
+      } else if (BigInt(file.size) !== BigInt(member.size)) {
+        state = 'wrong-size'; note = file.size.toLocaleString('en-US') + ' B; expected ' + BigInt(member.size).toLocaleString('en-US') + ' B';
+      } else if (!member.sha) {
+        state = 'size-only';
+      } else {
+        mark(i, 'checking');
+        const prefix = 'Checking ' + (i + 1) + ' of ' + members.length + ' · ' + member.path;
+        output.textContent = prefix;
+        let updated = -Infinity;
+        const sha = await digest(job, file, bytes => {
+          if (performance.now() - updated < 250 || !Number.isSafeInteger(bytes)) return;
+          updated = performance.now();
+          output.textContent = prefix + ' · ' + bytes.toLocaleString('en-US') + ' of ' + file.size.toLocaleString('en-US') + ' B';
+        });
+        if (active !== job) return;
+        state = sha === null ? 'unreadable' : sha === member.sha ? 'matched' : 'wrong-digest';
+      }
+      mark(i, state, note);
+      counts.set(state, (counts.get(state) || 0) + 1);
+    }
+    closeWorker(job);
+    active = null;
+    cancel.hidden = true;
+    const totals = [...counts].map(([state, count]) => count + ' ' + labels[state].split(' · ')[0]);
+    output.textContent = 'Finished · ' + totals.join(' · ');
+  }
+  function pick(input, folder) {
+    input.addEventListener('change', () => {
+      if (!members.length || !input.files.length) return;
+      const chosen = Array.from(input.files);
+      input.value = '';
+      verify(chosen, folder);
+    });
+  }
+  pick(fileInput, false);
+  pick(folderInput, true);
+  el('verify-folder-label').hidden = !('webkitdirectory' in folderInput);
+  return {
+    setSelection(files) {
+      reset();
+      members = files;
+      panel.hidden = !files.length;
+    }
+  };
+}
+
+(() => {
   const el = id => document.getElementById(id);
   const free = el('free-gib'), reserve = el('reserve-gib');
   const gib = 1n << 30n, max = (1n << 63n) - 1n;
@@ -57,6 +259,7 @@ td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monosp
   }));
   const labels = {fits:'Fits',shortfall:'Short on disk',unknown:'Unknown',unset:'Awaiting budget'};
   const selection = el('selection');
+  const verification = createDownloadVerification(DOWNLOAD_VERIFIER_WORKER);
   let main = null;
   const auxiliaries = new Set();
   let files = [], total = 0n, collision = false;
@@ -136,6 +339,7 @@ td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monosp
     size.textContent = files.length + (files.length === 1 ? ' file' : ' files') + ' · ' + quantity(total);
     size.title = total.toLocaleString('en-US') + ' bytes';
     el('download-list').disabled = !main || collision;
+    verification.setSelection(main && !collision ? files : []);
     el('clear-selection').disabled = !picked.length;
     selectedBudget();
   }

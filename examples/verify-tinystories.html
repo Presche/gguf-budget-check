@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; worker-src blob:; style-src 'unsafe-inline'; script-src 'sha256-mthlatIPRCzMScSbp40g6Xi1pB74xUwK7UGlxIExAxQ='"><title>GGUF download planner</title><style>:root{color-scheme:light;--ink:#172e30;--muted:#476366;--line:#bed0ca;--paper:#fffef8;--teal:#075f53;font:16px/1.5 system-ui,sans-serif;background:#eaf0e9;color:var(--ink)}
+*{box-sizing:border-box}[hidden]{display:none!important}body{max-width:66rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+h1,h2,p{margin:0}h1{font-size:clamp(2rem,5vw,3.3rem);line-height:1.05;letter-spacing:-.045em}h2{font-size:1.25rem}
+header{margin-bottom:1.3rem}.source{margin:.7rem 0 0;color:var(--muted);overflow-wrap:anywhere}.source bdi{font-family:ui-monospace,monospace}
+section,.filters{background:var(--paper);border:1px solid var(--line);border-radius:12px;margin:0 0 1rem;padding:clamp(.9rem,3vw,1.6rem)}
+.budget{background:#d9e9de}.budget-top,.section-title,.filters{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.budget-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1rem 0}.budget label,.filters label{display:grid;gap:.3rem;font-size:.88rem}
+.amount{display:flex;align-items:center;gap:.4rem;background:var(--paper);border:1px solid #849d95;border-radius:6px;padding:.45rem .6rem}
+input,select,button{font:inherit;color:inherit}input{width:100%;min-width:0}.amount input{font-weight:650;padding:0;background:transparent;border:0}
+.amount span,.budget p,.source,.filters output,small,.files-note{color:var(--muted)}
+.capacity span,.capacity strong{display:block}.capacity span{font-size:.88rem}.capacity strong{font-size:1.35rem}
+.budget p{font-size:.85rem}button{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:.35rem .7rem;cursor:pointer}
+.filters{flex-wrap:wrap;justify-content:flex-start}.filters label:first-child{flex:1;min-width:min(14rem,100%)}
+.filters input,.filters select{background:#fff;border:1px solid #849d95;border-radius:5px;padding:.45rem}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}.filters output{font-size:.84rem}.section-title span{font: .85rem ui-monospace,monospace}
+.choice{margin-top:.55rem;border:1px solid var(--line);border-radius:7px}
+summary{display:flex;align-items:center;justify-content:space-between;gap:1rem;cursor:pointer;padding:.75rem;list-style:none}summary::-webkit-details-marker{display:none}
+summary::before{content:'▸';color:var(--teal)}details[open]>summary::before{content:'▾'}.identity{flex:1;min-width:0}
+.name{overflow-wrap:anywhere;font:650 1rem/1.35 ui-monospace,monospace}.identity small,.decision small{display:block}
+.decision{text-align:right}.badge{font-size:.8rem;font-weight:700;background:#eeebe3;padding:.2rem .55rem;border-radius:4px;display:inline-block}
+[data-status=fits] .badge{color:#185842;background:#d3eddd}[data-status=shortfall] .badge{color:#75381e;background:#f9e2ca}
+.file-list{border-top:1px solid var(--line);padding:.7rem}.warnings{color:#804322;padding-left:1.4rem}
+.file-list a{color:var(--teal);text-underline-offset:.15em}
+.picker{padding:.4rem 0 .65rem}.picker label{display:inline-flex;align-items:center;gap:.45rem;font-weight:650}
+.pick-set{width:auto;accent-color:var(--teal)}.why-disabled{display:block;color:var(--muted);font-size:.85rem}
+#selection-status{margin:.55rem 0}#selection-total{font-weight:700}#selected-paths{max-height:18rem;overflow:auto;overflow-wrap:anywhere}
+#selected-paths h3{margin:.5rem 0 .1rem;font-size:.85rem}#selected-paths ul{margin:.2rem 0;padding-left:1.3rem;font:.8rem/1.5 ui-monospace,monospace}
+#download-list{background:var(--teal);color:white;margin-top:.65rem}button:disabled{opacity:.55;cursor:default}
+#verification label{display:grid;gap:.35rem;font-size:.9rem;font-weight:650}
+.verify-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr));gap:.8rem;margin:.85rem 0}
+#verification input[type=file]{font:400 .85rem system-ui,sans-serif;max-width:100%}
+#verify-status{overflow-wrap:anywhere;color:var(--muted)}#verify-status:not(:empty){margin:.6rem 0}
+#verify-pages{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-top:.5rem}
+#verify-results td:last-child{font:inherit;font-size:.84rem}
+#verify-results tr:is([data-result=matched],[data-result=size-only]) td:last-child{color:#185842}
+#verify-results tr:is([data-result=wrong-size],[data-result=wrong-digest],[data-result=missing],[data-result=ambiguous],[data-result=unreadable]) td:last-child{color:#75381e}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+table{width:100%;border-collapse:collapse;table-layout:fixed}caption{text-align:left;font-weight:650}th,td{padding:.4rem .2rem;text-align:left;vertical-align:top;font-size:.88rem}
+td{border-top:1px solid var(--line);overflow-wrap:anywhere;font-family:ui-monospace,monospace}th:last-child,td:last-child{text-align:right;width:clamp(6rem,27%,14rem)}
+.files-note{font-size:.9rem;margin:.3rem 0}.warning{color:#65351f!important;margin:.5rem 0}
+@media(max-width:560px){.budget-grid{grid-template-columns:1fr 1fr}.capacity{grid-column:1/-1}.amount{padding:.35rem}.filters output{width:100%}.decision{max-width:40%}}</style></head>
+<body><main><header><h1>GGUF download planner</h1><p class="source"><bdi>ggml-org/models-moved</bdi> · <bdi>7ae2acaf51ef0706af00804d8fdd6ae9e70829ae</bdi></p></header>
+<section class="budget" aria-labelledby="budget-heading"><div class="budget-top"><h2 id="budget-heading">Disk budget</h2>
+<button type="button" id="reset" hidden>Reset budget</button></div><div class="budget-grid"><label for="free-gib">Free disk space<span class="amount"><input id="free-gib" inputmode="decimal" maxlength="22" value="1" data-bytes="1073741824" title="1,073,741,824 bytes" readonly><span>GiB</span></span></label><label for="reserve-gib">Space to keep free<span class="amount"><input id="reserve-gib" inputmode="decimal" maxlength="22" value="0" data-bytes="0" title="0 bytes" readonly><span>GiB</span></span></label>
+<div class="capacity"><span>Available after reserve</span><strong id="usable">1.00 GiB</strong></div></div>
+<p class="warning" id="budget-error" role="alert" hidden>Enter nonnegative decimal GiB amounts with up to nine decimal places, within 2⁶³−1 bytes.</p>
+<p>Each set is compared with this budget individually. Runtime RAM and VRAM requirements are unknown.</p></section>
+<section id="selection" hidden data-repo="ggml-org/models-moved" data-revision="7ae2acaf51ef0706af00804d8fdd6ae9e70829ae" aria-labelledby="selection-heading">
+<div class="budget-top"><h2 id="selection-heading">Your download</h2><button id="clear-selection" type="button" disabled>Clear selection</button></div>
+<p id="selection-status" role="status">Open a model file set and choose it as the main model.</p>
+<p id="selection-total" hidden></p><div id="selected-paths"></div>
+<button id="download-list" type="button" disabled>Download file list</button>
+</section>
+<section id="verification" aria-labelledby="verify-heading" hidden>
+<div class="section-title"><h2 id="verify-heading">Check downloaded files</h2><button id="verify-cancel" type="button" hidden>Cancel check</button></div>
+<p class="files-note">Check files on this device against your selection. Choose individual files by name or the model folder containing the listed paths. Files with an expected SHA-256 are checked by content.</p>
+<div class="verify-inputs"><label>Choose files<input id="verify-files" type="file" multiple></label>
+<label id="verify-folder-label">Choose model folder<input id="verify-folder" type="file" webkitdirectory multiple></label></div>
+<p id="verify-status" role="status"></p>
+<div id="verify-results" hidden><table><thead><tr><th scope="col">Expected file</th><th scope="col">Check result</th></tr></thead><tbody id="verify-rows"></tbody></table>
+<div id="verify-pages" hidden><button id="verify-prev" type="button">Previous</button><span id="verify-range" aria-live="polite"></span><button id="verify-next" type="button">Next</button></div></div>
+</section>
+<div class="filters" id="filters" hidden><label>Find a file set<input type="search" id="search" autocomplete="off" placeholder="Name or quantization"></label>
+<label>Disk fit<select id="filter"><option value="">All verdicts</option><option value="fits">Fits</option>
+<option value="shortfall">Short on disk</option><option value="unknown">Unknown</option></select></label><output id="matches" aria-live="polite"></output></div>
+<div id="choices"><section class="sets" id="candidates"><div class="section-title"><h2>Model file sets</h2><span>1</span></div><details class="choice" name="selected-gguf" data-size="1185376" data-known="1" data-status="fits"><summary><span class="identity"><strong class="name"><bdi>tinyllamas/stories260K.gguf</bdi></strong><small>1 file · 1,185,376 B</small></span><span class="decision"><span class="badge">Fits</span><small class="delta">1.00 GiB left</small></span></summary><div class="file-list"><div class="picker" hidden><label><input class="pick-set" type="radio" name="primary-choice">Use as main model<span class="sr-only"> · tinyllamas/stories260K.gguf</span></label></div><table><caption>Files in this set</caption><thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead><tbody><tr data-order="0" data-key="tinyllamas/stories260k.gguf" data-bytes="1185376" data-sha="047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b"><td><a href="https://huggingface.co/ggml-org/models-moved/blob/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf" target="_blank" rel="noopener noreferrer"><bdi>tinyllamas/stories260K.gguf</bdi></a></td><td>1,185,376</td></tr></tbody></table></div></details></section></div></main><script>const DOWNLOAD_VERIFIER_WORKER = "'use strict';\n\n// SHA-256, FIPS 180-4 sections 4.2.2, 5.1.1 and 6.2.2.\n// Each non-final read consists of complete 64-byte blocks.\nconst chunkBytes = 2 * 1024 * 1024;\nconst roundConstants = Uint32Array.of(\n  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,\n  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,\n  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,\n  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,\n  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,\n  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,\n  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,\n  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,\n);\n\nfunction rotateRight(word, distance) {\n  return (word >>> distance) | (word \u003c\u003c (32 - distance));\n}\n\nfunction compressBlocks(state, words, view) {\n  for (let offset = 0; offset + 64 \u003c= view.byteLength; offset += 64) {\n    for (let i = 0; i \u003c 16; i++) words[i] = view.getUint32(offset + 4 * i);\n    for (let i = 16; i \u003c 64; i++) {\n      const x = words[i - 15], y = words[i - 2];\n      const sigma0 = rotateRight(x, 7) ^ rotateRight(x, 18) ^ (x >>> 3);\n      const sigma1 = rotateRight(y, 17) ^ rotateRight(y, 19) ^ (y >>> 10);\n      words[i] = words[i - 16] + sigma0 + words[i - 7] + sigma1;\n    }\n    let a = state[0], b = state[1], c = state[2], d = state[3];\n    let e = state[4], f = state[5], g = state[6], h = state[7];\n    for (let i = 0; i \u003c 64; i++) {\n      const upper1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);\n      const choice = (e & f) ^ (~e & g);\n      const t1 = (h + upper1 + choice + roundConstants[i] + words[i]) >>> 0;\n      const upper0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22);\n      const majority = (a & b) ^ (a & c) ^ (b & c);\n      const t2 = (upper0 + majority) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0;\n      d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    state[0] += a; state[1] += b; state[2] += c; state[3] += d;\n    state[4] += e; state[5] += f; state[6] += g; state[7] += h;\n  }\n}\n\nfunction padTail(tail, totalBytes) {\n  const padded = new Uint8Array(tail.length \u003c 56 ? 64 : 128);\n  padded.set(tail);\n  padded[tail.length] = 0x80;\n  const view = new DataView(padded.buffer);\n  // The 64-bit bit count is split before using 32-bit operations.\n  view.setUint32(padded.length - 8, Math.floor(totalBytes / 0x20000000));\n  view.setUint32(padded.length - 4, (totalBytes % 0x20000000) * 8);\n  return view;\n}\n\nasync function hashFile(file) {\n  const size = file?.size;\n  if (!Number.isSafeInteger(size) || size \u003c 0 || typeof file.slice !== 'function') throw new Error();\n  const state = Uint32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,\n    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19);\n  const words = new Uint32Array(64);\n  let tail = new Uint8Array(0);\n  for (let offset = 0; offset \u003c size;) {\n    const end = offset + Math.min(chunkBytes, size - offset);\n    const buffer = await file.slice(offset, end).arrayBuffer();\n    if (buffer.byteLength !== end - offset) throw new Error();\n    compressBlocks(state, words, new DataView(buffer));\n    if (end === size) tail = new Uint8Array(buffer, buffer.byteLength - buffer.byteLength % 64).slice();\n    offset = end;\n    self.postMessage({ type: 'progress', bytes: offset });\n  }\n  compressBlocks(state, words, padTail(tail, size));\n  return Array.from(state, value => value.toString(16).padStart(8, '0')).join('');\n}\n\nlet busy = false;\nself.onmessage = async ({ data }) => {\n  if (busy) return;\n  busy = true;\n  try {\n    if (data?.type !== 'hash') throw new Error();\n    self.postMessage({ type: 'done', sha256: await hashFile(data.file) });\n  } catch {\n    self.postMessage({ type: 'error' });\n  } finally {\n    busy = false;\n  }\n};\n";
+function createDownloadVerification(workerSource) {
+  const el = id => document.getElementById(id);
+  const panel = el('verification'), output = el('verify-status'), table = el('verify-results');
+  const fileInput = el('verify-files'), folderInput = el('verify-folder');
+  const previous = el('verify-prev'), next = el('verify-next'), cancel = el('verify-cancel');
+  const pageSize = 50;
+  const labels = {
+    pending: 'Pending', checking: 'Checking SHA-256', matched: 'SHA-256 matched',
+    'size-only': 'Size only · no expected SHA-256', 'wrong-size': 'Wrong size',
+    'wrong-digest': 'SHA-256 mismatch', missing: 'Missing', ambiguous: 'Ambiguous name',
+    unreadable: 'Could not verify'
+  };
+  let members = [], results = [], page = 0, active = null;
+  const visible = new Map();
+  const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  function display(row, result) {
+    row.dataset.result = result?.state || 'pending';
+    row.cells[1].textContent = labels[row.dataset.result] + (result?.note ? ' · ' + result.note : '');
+  }
+  function renderPage() {
+    const start = page * pageSize, end = Math.min(start + pageSize, members.length);
+    const fragment = document.createDocumentFragment();
+    visible.clear();
+    for (let i = start; i < end; i++) {
+      const row = document.createElement('tr');
+      row.insertCell().textContent = members[i].path;
+      row.insertCell();
+      display(row, results[i]);
+      visible.set(i, row);
+      fragment.append(row);
+    }
+    el('verify-rows').replaceChildren(fragment);
+    el('verify-range').textContent = (start + 1) + '–' + end + ' of ' + members.length;
+    previous.disabled = page === 0;
+    next.disabled = end >= members.length;
+    el('verify-pages').hidden = members.length <= pageSize;
+  }
+  previous.addEventListener('click', () => { if (page > 0) { page--; renderPage(); } });
+  next.addEventListener('click', () => {
+    if ((page + 1) * pageSize < members.length) { page++; renderPage(); }
+  });
+  function mark(index, state, note = '') {
+    results[index] = {state, note};
+    const row = visible.get(index);
+    if (row) display(row, results[index]);
+  }
+  function closeWorker(job) {
+    if (job.worker) job.worker.terminate();
+    if (job.url) URL.revokeObjectURL(job.url);
+    job.worker = job.url = null;
+    if (job.finishHash) job.finishHash(null);
+  }
+  function reset() {
+    const old = active;
+    active = null;
+    if (old) closeWorker(old);
+    results = [];
+    page = 0;
+    visible.clear();
+    el('verify-rows').replaceChildren();
+    table.hidden = cancel.hidden = true;
+    output.textContent = '';
+  }
+  cancel.addEventListener('click', () => {
+    reset();
+    output.textContent = 'Cancelled. Choose files or a folder to check again.';
+    fileInput.focus();
+  });
+
+  function digest(job, file, progress) {
+    if (job.workerFailed) return Promise.resolve(null);
+    try {
+      if (!job.worker) {
+        job.url = URL.createObjectURL(new Blob([workerSource], {type:'text/javascript'}));
+        job.worker = new Worker(job.url);
+      }
+    } catch {
+      job.workerFailed = true;
+      closeWorker(job);
+      return Promise.resolve(null);
+    }
+    return new Promise(resolve => {
+      const worker = job.worker;
+      job.finishHash = value => {
+        job.finishHash = null;
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
+        resolve(value);
+      };
+      worker.onmessage = ({data}) => {
+        if (active !== job) return;
+        if (data?.type === 'progress') progress(data.bytes);
+        else if (data?.type === 'done' && /^[0-9a-f]{64}$/.test(data.sha256)) job.finishHash(data.sha256);
+        else job.finishHash(null);
+      };
+      worker.onerror = worker.onmessageerror = () => {
+        job.workerFailed = true;
+        closeWorker(job);
+      };
+      try { worker.postMessage({type:'hash', file}); }
+      catch { closeWorker(job); }
+    });
+  }
+  const basename = path => path.slice(path.lastIndexOf('/') + 1);
+  async function verify(chosen, folder) {
+    reset();
+    const job = {worker:null, url:null, finishHash:null, workerFailed:false};
+    active = job;
+    cancel.hidden = table.hidden = false;
+    renderPage();
+    output.textContent = 'Checking selected files…';
+    const expected = new Map(), local = new Map();
+    const matchKey = path => folder ? path : basename(path);
+    for (const member of members) {
+      const key = matchKey(member.path);
+      expected.set(key, (expected.get(key) || 0) + 1);
+    }
+    for (let i = 0; i < chosen.length; i++) {
+      if (i && i % 512 === 0) { await pause(); if (active !== job) return; }
+      const file = chosen[i], relative = file.webkitRelativePath || '';
+      const slash = relative.indexOf('/');
+      const key = folder ? (slash > 0 ? relative.slice(slash + 1) : '') : file.name;
+      if (expected.has(key)) local.set(key, local.has(key) ? null : file);
+    }
+    chosen = null;
+    const counts = new Map();
+    for (let i = 0; i < members.length; i++) {
+      if (i && i % 256 === 0) { await pause(); if (active !== job) return; }
+      const member = members[i], key = matchKey(member.path), file = local.get(key);
+      let state, note = '';
+      if (expected.get(key) > 1) {
+        state = 'ambiguous'; note = 'Selected paths share this filename. Choose the model folder.';
+      } else if (file === null) {
+        state = 'ambiguous'; note = folder ? 'Multiple files have this relative path.' : 'Multiple chosen files have this name. Choose the model folder.';
+      } else if (!file) {
+        state = 'missing';
+      } else if (!Number.isSafeInteger(file.size) || file.size < 0) {
+        state = 'unreadable'; note = 'Browser could not report an exact byte count.';
+      } else if (BigInt(file.size) !== BigInt(member.size)) {
+        state = 'wrong-size'; note = file.size.toLocaleString('en-US') + ' B; expected ' + BigInt(member.size).toLocaleString('en-US') + ' B';
+      } else if (!member.sha) {
+        state = 'size-only';
+      } else {
+        mark(i, 'checking');
+        const prefix = 'Checking ' + (i + 1) + ' of ' + members.length + ' · ' + member.path;
+        output.textContent = prefix;
+        let updated = -Infinity;
+        const sha = await digest(job, file, bytes => {
+          if (performance.now() - updated < 250 || !Number.isSafeInteger(bytes)) return;
+          updated = performance.now();
+          output.textContent = prefix + ' · ' + bytes.toLocaleString('en-US') + ' of ' + file.size.toLocaleString('en-US') + ' B';
+        });
+        if (active !== job) return;
+        state = sha === null ? 'unreadable' : sha === member.sha ? 'matched' : 'wrong-digest';
+      }
+      mark(i, state, note);
+      counts.set(state, (counts.get(state) || 0) + 1);
+    }
+    closeWorker(job);
+    active = null;
+    cancel.hidden = true;
+    const totals = [...counts].map(([state, count]) => count + ' ' + labels[state].split(' · ')[0]);
+    output.textContent = 'Finished · ' + totals.join(' · ');
+  }
+  function pick(input, folder) {
+    input.addEventListener('change', () => {
+      if (!members.length || !input.files.length) return;
+      const chosen = Array.from(input.files);
+      input.value = '';
+      verify(chosen, folder);
+    });
+  }
+  pick(fileInput, false);
+  pick(folderInput, true);
+  el('verify-folder-label').hidden = !('webkitdirectory' in folderInput);
+  return {
+    setSelection(files) {
+      reset();
+      members = files;
+      panel.hidden = !files.length;
+    }
+  };
+}
+
+(() => {
+  const el = id => document.getElementById(id);
+  const free = el('free-gib'), reserve = el('reserve-gib');
+  const gib = 1n << 30n, max = (1n << 63n) - 1n;
+  const groups = [...document.querySelectorAll('.sets')].map(section => ({
+    section, rows: [...section.querySelectorAll('.choice')]
+  }));
+  const labels = {fits:'Fits',shortfall:'Short on disk',unknown:'Unknown',unset:'Awaiting budget'};
+  const selection = el('selection');
+  const verification = createDownloadVerification(DOWNLOAD_VERIFIER_WORKER);
+  let main = null;
+  const auxiliaries = new Set();
+  let files = [], total = 0n, collision = false;
+  function bytes(field, roundUp) {
+    const value = field.value.trim();
+    if (value === field.defaultValue) return BigInt(field.dataset.bytes);
+    if (!/^\d+(?:\.\d{1,9})?$/.test(value) || value.length > 22) return null;
+    const [whole, digits = ''] = value.split('.');
+    const scale = 10n ** BigInt(digits.length);
+    const n = BigInt(whole) * gib + (BigInt(digits || '0') * gib + (roundUp ? scale - 1n : 0n)) / scale;
+    return n <= max ? n : null;
+  }
+  function quantity(size) {
+    if (size < gib / 100n) return size.toLocaleString('en-US') + ' B';
+    const h = (size * 100n + gib / 2n) / gib;
+    return (h / 100n).toLocaleString('en-US') + '.' + String(h % 100n).padStart(2,'0') + ' GiB';
+  }
+  // The Python validator supplies canonical component keys and path sort order.
+  function compatiblePath(tree, path, folded) {
+    const names = path.split('/'), keys = folded.split('/');
+    for (let i = 0; i < names.length; i++) {
+      const directory = i + 1 < names.length;
+      let child = tree.get(keys[i]);
+      if (child && (child.name !== names[i] || Boolean(child.children) !== directory)) return false;
+      if (!child) {
+        child = {name:names[i],children:directory ? new Map() : null};
+        tree.set(keys[i], child);
+      }
+      tree = child.children;
+    }
+    return true;
+  }
+  function selectedBudget() {
+    let message;
+    if (collision) message = 'Some selected paths conflict on disk. Change your selection.';
+    else if (!main) message = 'Open a model file set and choose it as the main model.';
+    else {
+      const capacity = bytes(free,false), keep = bytes(reserve,true);
+      if (capacity === null || keep === null) message = 'Enter a valid budget to compare this selection.';
+      else {
+        const change = capacity - keep - total;
+        message = change < 0n ? 'Short on disk · ' + quantity(-change) + ' short' :
+          'Fits · ' + quantity(change) + ' left after reserve';
+      }
+    }
+    el('selection-status').textContent = message;
+  }
+  function selectFiles() {
+    total = 0n;
+    collision = false;
+    const roots = new Map(), unique = new Map(), fragment = document.createDocumentFragment();
+    const picked = main ? [main,...auxiliaries] : [...auxiliaries];
+    for (const choice of picked) {
+      const title = document.createElement('h3'), list = document.createElement('ul');
+      title.textContent = choice.querySelector('.name').textContent;
+      for (const row of choice.querySelectorAll('tr[data-bytes]')) {
+        const path = row.querySelector('bdi').textContent;
+        const {bytes:size, sha, order, key} = row.dataset;
+        if (!compatiblePath(roots,path,key)) collision = true;
+        const prior = unique.get(path);
+        if (!prior) {
+          unique.set(path,{path,size,sha,order:Number(order)});
+          total += BigInt(size);
+        } else if (prior.size !== size || prior.sha !== sha) {
+          collision = true;
+        }
+        const item = document.createElement('li');
+        item.textContent = path;
+        list.append(item);
+      }
+      fragment.append(title,list);
+    }
+    files = [...unique.values()].sort((a,b) => a.order - b.order);
+    el('selected-paths').replaceChildren(fragment);
+    const size = el('selection-total');
+    size.hidden = !picked.length || collision;
+    size.textContent = files.length + (files.length === 1 ? ' file' : ' files') + ' · ' + quantity(total);
+    size.title = total.toLocaleString('en-US') + ' bytes';
+    el('download-list').disabled = !main || collision;
+    verification.setSelection(main && !collision ? files : []);
+    el('clear-selection').disabled = !picked.length;
+    selectedBudget();
+  }
+  selection.hidden = false;
+  for (const picker of document.querySelectorAll('.picker')) picker.hidden = false;
+  el('choices').addEventListener('change', event => {
+    const input = event.target;
+    if (!input.matches('.pick-set') || input.disabled) return;
+    const choice = input.closest('.choice');
+    if (input.type === 'radio') main = choice;
+    else if (input.checked) auxiliaries.add(choice);
+    else auxiliaries.delete(choice);
+    selectFiles();
+  });
+  el('clear-selection').addEventListener('click', () => {
+    if (main) main.querySelector('.pick-set').checked = false;
+    for (const row of auxiliaries) row.querySelector('.pick-set').checked = false;
+    auxiliaries.clear();
+    main = null;
+    selectFiles();
+  });
+  el('download-list').addEventListener('click', () => {
+    if (!main || collision) return;
+    // Preserve the manifest's integer type, including byte sizes above 2^53.
+    const entries = files.map(({path,size,sha}) => '    {"path":' + JSON.stringify(path) +
+      ',"size_bytes":' + BigInt(size).toString() + ',"sha256":' + JSON.stringify(sha || null) + '}');
+    const json = '{\n  "schema_version":1,\n  "repo_id":' + JSON.stringify(selection.dataset.repo) +
+      ',\n  "revision":' + JSON.stringify(selection.dataset.revision || null) +
+      ',\n  "files":[\n' + entries.join(',\n') + '\n  ]\n}\n';
+    const url = URL.createObjectURL(new Blob([json],{type:'application/json;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'gguf-file-list.json';
+    document.body.append(link);
+    try { link.click(); }
+    finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url),1000); }
+  });
+  function filter() {
+    const query = el('search').value.trim().toLowerCase();
+    const status = el('filter').value;
+    let visible = 0;
+    for (const {section, rows} of groups) {
+      let count = 0;
+      for (const row of rows) {
+        const matches = row.querySelector('.name').textContent.toLowerCase().includes(query)
+          && (!status || row.dataset.status === status);
+        row.hidden = !matches;
+        if (matches) count++;
+      }
+      section.hidden = count === 0;
+      visible += count;
+    }
+    el('matches').textContent = visible === 0 ? 'No file sets match these filters.' :
+      visible + (visible === 1 ? ' file set shown' : ' file sets shown');
+  }
+  function calculate() {
+    const available = bytes(free, false), hold = bytes(reserve, true);
+    const valid = available !== null && hold !== null;
+    free.setAttribute('aria-invalid', available === null);
+    reserve.setAttribute('aria-invalid', hold === null);
+    if (available !== null) free.title = available.toLocaleString('en-US') + ' bytes';
+    else free.removeAttribute('title');
+    if (hold !== null) reserve.title = hold.toLocaleString('en-US') + ' bytes';
+    else reserve.removeAttribute('title');
+    el('budget-error').hidden = valid;
+    const budget = valid ? available - hold : null;
+    el('usable').textContent = valid ? quantity(budget > 0n ? budget : 0n) : '—';
+    for (const {rows} of groups) for (const row of rows) {
+      if (row.dataset.known !== '1') continue;
+      const delta = valid ? budget - BigInt(row.dataset.size) : null;
+      const status = !valid ? 'unset' : delta < 0n ? 'shortfall' : 'fits';
+      row.dataset.status = status;
+      row.querySelector('.badge').textContent = labels[status];
+      row.querySelector('.delta').textContent = valid ?
+        (delta < 0n ? quantity(-delta) + ' short' : quantity(delta) + ' left') : '';
+    }
+    filter();
+    selectedBudget();
+  }
+  for (const field of [free,reserve]) {
+    field.readOnly = false;
+    field.addEventListener('input', calculate);
+  }
+  el('reset').hidden = false;
+  el('reset').addEventListener('click', () => {
+    free.value = free.defaultValue;
+    reserve.value = reserve.defaultValue;
+    calculate();
+  });
+  el('filters').hidden = false;
+  el('search').addEventListener('input', filter);
+  el('filter').addEventListener('change', filter);
+  filter();
+})();</script></body></html>

@@ -3,6 +3,8 @@
 import base64
 import hashlib
 from html.parser import HTMLParser
+import json
+from pathlib import Path
 import unittest
 
 from download_plan import plan_downloads
@@ -113,6 +115,26 @@ class TestDownloadReport(unittest.TestCase):
         ])
         unpinned = render([{"rfilename": name, "size": 123}], 1000, sha="main")
         self.assertEqual(unpinned.network_urls, [])
+
+    def test_verification_uses_the_bundled_worker_and_native_local_file_pickers(self):
+        doc = render([{"rfilename": "model.gguf", "size": 12}], 20)
+        self.assertIn("hidden", doc.attrs["verification"])
+        self.assertIn("hidden", doc.attrs["verify-results"])
+        self.assertIn("multiple", doc.attrs["verify-files"])
+        self.assertIn("webkitdirectory", doc.attrs["verify-folder"])
+        self.assertEqual(doc.attrs["verify-files"]["type"], "file")
+        self.assertEqual(doc.attrs["verify-folder"]["type"], "file")
+        self.assertEqual(doc.attrs["verify-status"]["role"], "status")
+        self.assertEqual(doc.network_urls, [])
+        self.assertIn("worker-src blob:", doc.csp.split("; "))
+        self.assertIn("default-src 'none'", doc.csp.split("; "))
+        self.assertNotIn("'unsafe-eval'", doc.csp)
+        prefix = "const DOWNLOAD_VERIFIER_WORKER = "
+        first_line = doc.script[0].splitlines()[0]
+        self.assertTrue(first_line.startswith(prefix))
+        worker = json.loads(first_line[len(prefix):-1])
+        source = Path(__file__).resolve().parent / "browser" / "download-verifier-worker.js"
+        self.assertEqual(worker, source.read_text(encoding="utf-8"))
 
     def test_manifest_data_preserves_exact_bytes_hashes_and_portable_sort_keys(self):
         huge = 2**53 + 1

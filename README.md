@@ -1,5 +1,7 @@
 # GGUF Budget Check
 
+[简体中文](README.zh-CN.md) · English
+
 Keep a model release inside a storage budget after quantization. GGUF Budget Check reads the headers of one GGUF file or a complete shard set. It reports total on-disk bytes, tensor payload bytes, effective bits per weight, and changes to individual tensors relative to a baseline.
 
 The checks run offline with Python 3.10 or later. No packages, GPU, or model server are required.
@@ -28,7 +30,11 @@ The totals describe the listed artifacts at their final sizes. Temporary downloa
 
 ### Check the files you downloaded
 
-In the HTML planner, select one model and any auxiliary files you intend to use. **Download file list** saves a JSON manifest containing their relative paths, exact sizes and available Hub LFS SHA-256 digests. Download the files into a folder that preserves those relative paths. Run the verification command in the project folder:
+Select one model and any auxiliary files in the HTML planner. Choose your downloaded files to check them in your browser. For a folder, choose the download root that contains the paths shown in the planner. The browser processes one file at a time and shows progress as it checks the contents. A size-only result means the inventory supplied no SHA-256.
+
+**Try it with a real 1.13 MiB model.** Save and open the [TinyStories offline verifier](https://github.com/Presche/gguf-budget-check/raw/refs/heads/main/examples/verify-tinystories.html). Download [stories260K.gguf from the pinned Hugging Face revision](https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf). Select the model in the planner, then choose the downloaded file. Its expected length is 1,185,376 bytes. The same checks work offline once both files are saved.
+
+For terminal use, **Download file list** saves a JSON manifest containing the relative paths, exact sizes and available Hub LFS SHA-256 digests. Keep the relative paths under a single download folder and run:
 
 ```sh
 python gguf_budget.py verify --manifest gguf-file-list.json --directory ./downloaded-model
