@@ -7,10 +7,12 @@
 ## 先用真实模型试一次
 
 1. 下载离线校验页和固定版本的 TinyStories 模型。模型大小为 **1,185,376 字节**，约 1.13 MiB。[离线校验页](https://github.com/Presche/gguf-budget-check/raw/refs/heads/main/examples/verify-tinystories.html) · [模型文件](https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf)
-2. 在 Edge 或 Chrome 打开保存的 HTML。展开模型并选中 **Use as main model**，再选择下载好的 `stories260K.gguf`。
-3. 查看结果。**SHA-256 matched** 表示文件内容与清单中的 SHA-256 一致。**Size only** 表示来源没有提供 SHA-256，只能确认字节数。列表还会标出缺失、不匹配和重名的文件。
+2. 在 Edge 或 Chrome 打开保存的 HTML，在右上角的 **Language** 选择 **简体中文**。展开模型，点 **设为主模型**，再点 **选择文件** 并选中下载好的 `stories260K.gguf`。
+3. 查看结果。**SHA-256 一致** 表示文件内容通过校验。**仅核对大小** 表示清单没有提供 SHA-256，只能确认字节数。列表也会标出缺失、内容不匹配和重名的文件。
 
 校验在本机浏览器中进行，可断网使用，无需安装 Python 或启动服务。多个文件可以按文件名批量选择。如果不同分片或辅助文件同名，请让文件夹结构保留清单里的相对路径，再选择下载根目录。
+
+切换语言会保留预算、文件选择和校验进度。也可以在打开的本地 HTML 地址后加上 `#zh-CN`，直接以中文显示。
 
 ## 给自己的模型做规划
 
@@ -22,7 +24,7 @@
 python gguf_budget.py plan --repo ggml-org/models-moved --free-gib 10 --reserve-gib 2 --html choices.html
 ```
 
-用 `--revision` 固定公开仓库版本，或改用 `--metadata examples/download-options.json` 在离线环境下从已有的元数据生成报告。上述命令中的 `choices.html` 应为新文件名。若要在另一台机器核验，点击 **Download file list** 保存 JSON 清单。
+用 `--revision` 固定公开仓库版本，或改用 `--metadata examples/download-options.json` 在离线环境下从已有的元数据生成报告。上述命令中的 `choices.html` 应为新文件名。若要在另一台机器核验，点 **下载文件清单** 保存 JSON。
 
 ```sh
 python gguf_budget.py verify --manifest gguf-file-list.json --directory ./downloaded-model

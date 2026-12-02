@@ -9,22 +9,19 @@ import re
 import unicodedata
 from urllib.parse import quote
 
+from download_labels import LABELS, MANIFEST_ERRORS
 from download_manifest import validate_manifest
 
 
 GIB = 1 << 30
-STATUS = {"fits": "Fits", "shortfall": "Short on disk", "unknown": "Unknown"}
-ISSUES = {
-    "conflicting_shard_counts": "The filenames disagree on the expected number of shards.",
-    "duplicate_shard": "More than one entry claims the same shard number.",
-    "invalid_shard": "A shard filename has an invalid index or count.",
-    "missing_shards": "The inventory contains an incomplete shard set.",
-    "duplicate_file": "This file appears more than once in the inventory.",
-    "conflicting_size": "The inventory lists conflicting byte sizes for a file.",
-    "invalid_size": "A listed file size is invalid.",
-    "invalid_sha256": "A listed SHA-256 digest is invalid.",
-    "unknown_size": "The inventory does not include the size of every file.",
-}
+
+
+def _label(key, tag="span", attrs="", **values):
+    message = escape(LABELS[key][0].format(**values))
+    translated = f' data-l10n="{key}"'
+    if values:
+        translated += f' data-l10n-values="{escape(json.dumps(values))}"'
+    return f'<{tag}{attrs}{translated}>{message}</{tag}>'
 
 
 def _quantity(size):
@@ -44,14 +41,14 @@ def _input_value(size, reserve=False):
 
 def _field(label, field_id, size, reserve=False):
     value = _input_value(size, reserve)
-    return (f'<label for="{field_id}">{label}<span class="amount"><input id="{field_id}" '
+    return (f'<label for="{field_id}">{_label(label)}<span class="amount"><input id="{field_id}" '
             f'inputmode="decimal" maxlength="22" value="{value}" data-bytes="{size}" '
             f'title="{size:,} bytes" readonly><span>GiB</span></span></label>')
 
 
 def _selection(item, plan):
     if item["verdict"] == "unknown" or item["issues"] or item["total_bytes"] is None:
-        return [], "Resolve the inventory warnings before selecting this set."
+        return [], LABELS["inventory-warning"][0]
     files = [{"path": file["path"], "size_bytes": file["size_bytes"], "sha256": file.get("sha256")}
              for file in item["files"]]
     try:
@@ -65,22 +62,22 @@ def _selection(item, plan):
 def _choice(item, pinned_url, plan, primary, path_order):
     total = item["total_bytes"]
     status = item["verdict"]
-    delta = ""
+    delta = '<small class="delta"></small>'
     if status == "fits":
-        delta = _quantity(item["remaining_bytes"]) + " left"
+        delta = _label("left", "small", ' class="delta"', amount=_quantity(item["remaining_bytes"]))
     elif status == "shortfall":
-        delta = _quantity(item["shortfall_bytes"]) + " short"
-    size = "Size unknown" if total is None else _quantity(total)
+        delta = _label("short", "small", ' class="delta"', amount=_quantity(item["shortfall_bytes"]))
+    size = _label("size-unknown") if total is None else _quantity(total)
     data_size = "" if total is None else str(total)
     items = item["files"]
     valid_files, problem = _selection(item, plan)
     validated = {file["path"]: file for file in valid_files}
-    n_files = f'{len(items)} {"file" if len(items) == 1 else "files"}'
-    notes = [ISSUES.get(issue, str(issue).replace("_", " ")) for issue in item["issues"]]
+    n_files = _label("file-single" if len(items) == 1 else "file-many", count=len(items))
+    notes = [_label(issue, "li") if issue in LABELS else f'<li>{escape(str(issue).replace("_", " "))}</li>'
+             for issue in item["issues"]]
     if item.get("missing_parts"):
-        notes.insert(0, f'Missing shards: {item["missing_parts"]}')
-    warnings = "".join(f'<li>{escape(note)}</li>' for note in notes)
-    warning_block = f'<ul class="warnings">{warnings}</ul>' if notes else ""
+        notes.insert(0, _label("missing-parts", "li", count=item["missing_parts"]))
+    warning_block = f'<ul class="warnings">{"".join(notes)}</ul>' if notes else ""
     file_rows = []
     for file in items:
         path = file["path"]
@@ -89,7 +86,7 @@ def _choice(item, pinned_url, plan, primary, path_order):
             url = escape(pinned_url + quote(path, safe="/"), quote=True)
             display_path = f'<a href="{url}" target="_blank" rel="noopener noreferrer">{display_path}</a>'
         exact = file["size_bytes"]
-        file_size = "Unknown" if exact is None else f"{exact:,}"
+        file_size = _label("unknown") if exact is None else f"{exact:,}"
         attributes = ""
         if path in validated:
             file = validated[path]
@@ -98,10 +95,15 @@ def _choice(item, pinned_url, plan, primary, path_order):
                           f' data-bytes="{file["size_bytes"]}" data-sha="{escape(file["sha256"] or "")}"')
         file_rows.append(f'<tr{attributes}><td>{display_path}</td><td>{file_size}</td></tr>')
     control = "radio" if primary else "checkbox"
-    action = "Use as main model" if primary else "Include auxiliary files"
+    action = _label("select-main" if primary else "select-auxiliary")
     name_attr = ' name="primary-choice"' if primary else ""
     disabled = " disabled" if problem else ""
-    problem_text = f'<span class="why-disabled">{escape(problem)}</span>' if problem else ""
+    problem_key = ("inventory-warning" if problem == LABELS["inventory-warning"][0]
+                   else MANIFEST_ERRORS.get(problem))
+    if problem_key:
+        problem_text = _label(problem_key, attrs=' class="why-disabled"')
+    else:
+        problem_text = f'<span class="why-disabled">{escape(problem)}</span>' if problem else ""
     picker = (f'<div class="picker" hidden><label><input class="pick-set" type="{control}"{name_attr}{disabled}>'
               f'{action}<span class="sr-only"> · {escape(item["name"])}</span></label>{problem_text}</div>')
     return (
@@ -110,10 +112,9 @@ def _choice(item, pinned_url, plan, primary, path_order):
         '<summary><span class="identity">'
         f'<strong class="name"><bdi>{escape(item["name"])}</bdi></strong>'
         f'<small>{n_files} · {size}</small></span>'
-        f'<span class="decision"><span class="badge">{STATUS[status]}</span>'
-        f'<small class="delta">{delta}</small></span></summary>'
-        f'<div class="file-list">{picker}{warning_block}<table><caption>Files in this set</caption>'
-        '<thead><tr><th scope="col">Relative path</th><th scope="col">Bytes</th></tr></thead>'
+        f'<span class="decision">{_label(status, attrs=" class=badge")}{delta}</span></summary>'
+        f'<div class="file-list">{picker}{warning_block}<table>{_label("files-in-set", "caption")}'
+        f'<thead><tr>{_label("relative-path", "th", " scope=col")}{_label("bytes", "th", " scope=col")}</tr></thead>'
         f'<tbody>{"".join(file_rows)}</tbody></table></div></details>'
     )
 
@@ -121,14 +122,23 @@ def _choice(item, pinned_url, plan, primary, path_order):
 _SCRIPT = r"""
 (() => {
   const el = id => document.getElementById(id);
+  const language = el('language');
+  const linkedLanguage = () => location.hash === '#zh-CN' ? 'zh-CN' : 'en';
+  language.value = linkedLanguage();
+  function text(key, values = {}) {
+    return DOWNLOAD_LABELS[key][language.value === 'zh-CN' ? 1 : 0].replace(
+      /\{([a-zA-Z]+)\}/g, (_, name) => values[name]
+    );
+  }
+  const fileCount = count => text(count === 1 ? 'file-single' : 'file-many', {count});
+  const exactBytes = amount => text('bytes-exact', {amount: amount.toLocaleString('en-US')});
   const free = el('free-gib'), reserve = el('reserve-gib');
   const gib = 1n << 30n, max = (1n << 63n) - 1n;
   const groups = [...document.querySelectorAll('.sets')].map(section => ({
     section, rows: [...section.querySelectorAll('.choice')]
   }));
-  const labels = {fits:'Fits',shortfall:'Short on disk',unknown:'Unknown',unset:'Awaiting budget'};
   const selection = el('selection');
-  const verification = createDownloadVerification(DOWNLOAD_VERIFIER_WORKER);
+  const verification = createDownloadVerification(DOWNLOAD_VERIFIER_WORKER, text);
   let main = null;
   const auxiliaries = new Set();
   let files = [], total = 0n, collision = false;
@@ -163,18 +173,23 @@ _SCRIPT = r"""
   }
   function selectedBudget() {
     let message;
-    if (collision) message = 'Some selected paths conflict on disk. Change your selection.';
-    else if (!main) message = 'Open a model file set and choose it as the main model.';
+    if (collision) message = text('selection-conflict');
+    else if (!main) message = text('selection-empty');
     else {
       const capacity = bytes(free,false), keep = bytes(reserve,true);
-      if (capacity === null || keep === null) message = 'Enter a valid budget to compare this selection.';
+      if (capacity === null || keep === null) message = text('selection-invalid-budget');
       else {
         const change = capacity - keep - total;
-        message = change < 0n ? 'Short on disk · ' + quantity(-change) + ' short' :
-          'Fits · ' + quantity(change) + ' left after reserve';
+        message = text(change < 0n ? 'selection-shortfall' : 'selection-fits',
+          {amount: quantity(change < 0n ? -change : change)});
       }
     }
     el('selection-status').textContent = message;
+  }
+  function showSelectionSize() {
+    const size = el('selection-total');
+    size.textContent = fileCount(files.length) + ' · ' + quantity(total);
+    size.title = exactBytes(total);
   }
   function selectFiles() {
     total = 0n;
@@ -203,10 +218,8 @@ _SCRIPT = r"""
     }
     files = [...unique.values()].sort((a,b) => a.order - b.order);
     el('selected-paths').replaceChildren(fragment);
-    const size = el('selection-total');
-    size.hidden = !picked.length || collision;
-    size.textContent = files.length + (files.length === 1 ? ' file' : ' files') + ' · ' + quantity(total);
-    size.title = total.toLocaleString('en-US') + ' bytes';
+    el('selection-total').hidden = !picked.length || collision;
+    showSelectionSize();
     el('download-list').disabled = !main || collision;
     verification.setSelection(main && !collision ? files : []);
     el('clear-selection').disabled = !picked.length;
@@ -261,17 +274,17 @@ _SCRIPT = r"""
       section.hidden = count === 0;
       visible += count;
     }
-    el('matches').textContent = visible === 0 ? 'No file sets match these filters.' :
-      visible + (visible === 1 ? ' file set shown' : ' file sets shown');
+    el('matches').textContent = visible === 0 ? text('no-matches') :
+      text(visible === 1 ? 'matches-single' : 'matches-many', {count: visible});
   }
   function calculate() {
     const available = bytes(free, false), hold = bytes(reserve, true);
     const valid = available !== null && hold !== null;
     free.setAttribute('aria-invalid', available === null);
     reserve.setAttribute('aria-invalid', hold === null);
-    if (available !== null) free.title = available.toLocaleString('en-US') + ' bytes';
+    if (available !== null) free.title = exactBytes(available);
     else free.removeAttribute('title');
-    if (hold !== null) reserve.title = hold.toLocaleString('en-US') + ' bytes';
+    if (hold !== null) reserve.title = exactBytes(hold);
     else reserve.removeAttribute('title');
     el('budget-error').hidden = valid;
     const budget = valid ? available - hold : null;
@@ -281,12 +294,24 @@ _SCRIPT = r"""
       const delta = valid ? budget - BigInt(row.dataset.size) : null;
       const status = !valid ? 'unset' : delta < 0n ? 'shortfall' : 'fits';
       row.dataset.status = status;
-      row.querySelector('.badge').textContent = labels[status];
+      row.querySelector('.badge').textContent = text(status);
       row.querySelector('.delta').textContent = valid ?
-        (delta < 0n ? quantity(-delta) + ' short' : quantity(delta) + ' left') : '';
+        text(delta < 0n ? 'short' : 'left', {amount: quantity(delta < 0n ? -delta : delta)}) : '';
     }
     filter();
     selectedBudget();
+  }
+  function applyLanguage() {
+    document.documentElement.lang = language.value;
+    document.title = text('title');
+    for (const label of document.querySelectorAll('[data-l10n]')) {
+      const {l10n, l10nValues} = label.dataset;
+      label.textContent = text(l10n, l10nValues ? JSON.parse(l10nValues) : {});
+    }
+    el('search').placeholder = text('search-hint');
+    calculate();
+    showSelectionSize();
+    verification.refreshLanguage();
   }
   for (const field of [free,reserve]) {
     field.readOnly = false;
@@ -301,7 +326,14 @@ _SCRIPT = r"""
   el('filters').hidden = false;
   el('search').addEventListener('input', filter);
   el('filter').addEventListener('change', filter);
-  filter();
+  el('language-control').hidden = false;
+  language.addEventListener('change', applyLanguage);
+  window.addEventListener('hashchange', () => {
+    language.value = linkedLanguage();
+    applyLanguage();
+  });
+  if (language.value !== 'en') applyLanguage();
+  else filter();
 })();
 """.strip()
 
@@ -311,6 +343,8 @@ _CSS = """
 *{box-sizing:border-box}[hidden]{display:none!important}body{max-width:66rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
 h1,h2,p{margin:0}h1{font-size:clamp(2rem,5vw,3.3rem);line-height:1.05;letter-spacing:-.045em}h2{font-size:1.25rem}
 header{margin-bottom:1.3rem}.source{margin:.7rem 0 0;color:var(--muted);overflow-wrap:anywhere}.source bdi{font-family:ui-monospace,monospace}
+.title-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.65rem 1rem}
+.title-row label{display:flex;align-items:center;gap:.45rem;font-size:.85rem}.title-row select{background:var(--paper);border:1px solid #849d95;border-radius:5px;padding:.3rem}
 section,.filters{background:var(--paper);border:1px solid var(--line);border-radius:12px;margin:0 0 1rem;padding:clamp(.9rem,3vw,1.6rem)}
 .budget{background:#d9e9de}.budget-top,.section-title,.filters{display:flex;align-items:center;justify-content:space-between;gap:1rem}
 .budget-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1rem 0}.budget label,.filters label{display:grid;gap:.3rem;font-size:.88rem}
@@ -357,7 +391,9 @@ def render_download_report(plan):
     worker = (browser / "download-verifier-worker.js").read_text(encoding="utf-8")
     interface = (browser / "download-verification.js").read_text(encoding="utf-8")
     worker_literal = json.dumps(worker).replace("<", r"\u003c")
-    script = f"const DOWNLOAD_VERIFIER_WORKER = {worker_literal};\n{interface}\n{_SCRIPT}"
+    labels_literal = json.dumps(LABELS, ensure_ascii=False).replace("<", r"\u003c")
+    script = (f"const DOWNLOAD_VERIFIER_WORKER = {worker_literal};\n"
+              f"const DOWNLOAD_LABELS = {labels_literal};\n{interface}\n{_SCRIPT}")
     script_hash = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     csp = ("default-src 'none'; base-uri 'none'; form-action 'none'; worker-src blob:; "
            f"style-src 'unsafe-inline'; script-src 'sha256-{script_hash}'")
@@ -374,45 +410,47 @@ def render_download_report(plan):
     parts = []
     paths = sorted({file["path"] for item in plan["candidates"] + plan["auxiliary"] for file in item["files"]})
     path_order = {path: index for index, path in enumerate(paths)}
-    for key, title in [("candidates", "Model file sets"), ("auxiliary", "Auxiliary file sets")]:
+    for key, title in [("candidates", "models"), ("auxiliary", "auxiliaries")]:
         sets = plan[key]
         if not sets:
             continue
         body = "".join(_choice(choice, pinned_url, plan, key == "candidates", path_order) for choice in sets)
-        note = ('<p class="files-note">These files may be required by a model or runtime. '
-                'Their sizes are evaluated separately.</p>' if key == "auxiliary" else "")
-        parts.append(f'<section class="sets" id="{key}"><div class="section-title"><h2>{title}</h2>'
+        note = _label("auxiliary-note", "p", ' class="files-note"') if key == "auxiliary" else ""
+        parts.append(f'<section class="sets" id="{key}"><div class="section-title">{_label(title, "h2")}'
                      f'<span>{len(sets)}</span></div>{note}{body}</section>')
     if not plan["candidates"]:
-        parts.insert(0, '<p class="files-note">No model file sets were found in this inventory.</p>')
-    free = _field("Free disk space", "free-gib", plan["free_bytes"])
-    reserve = _field("Space to keep free", "reserve-gib", plan["reserve_bytes"], reserve=True)
+        parts.insert(0, _label("models-empty", "p", ' class="files-note"'))
+    free = _field("free", "free-gib", plan["free_bytes"])
+    reserve = _field("reserve", "reserve-gib", plan["reserve_bytes"], reserve=True)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}"><title>GGUF download planner</title><style>{_CSS}</style></head>
-<body><main><header><h1>GGUF download planner</h1><p class="source">{source}</p></header>
-<section class="budget" aria-labelledby="budget-heading"><div class="budget-top"><h2 id="budget-heading">Disk budget</h2>
-<button type="button" id="reset" hidden>Reset budget</button></div><div class="budget-grid">{free}{reserve}
-<div class="capacity"><span>Available after reserve</span><strong id="usable">{_quantity(plan["usable_bytes"])}</strong></div></div>
-<p class="warning" id="budget-error" role="alert" hidden>Enter nonnegative decimal GiB amounts with up to nine decimal places, within 2⁶³−1 bytes.</p>
-<p>Each set is compared with this budget individually. Runtime RAM and VRAM requirements are unknown.</p></section>
+<body><main><header><div class="title-row">{_label("title", "h1")}
+<label id="language-control" hidden>{_label("language")}<select id="language">
+<option value="en" lang="en">English</option><option value="zh-CN" lang="zh-CN">简体中文</option>
+</select></label></div><p class="source">{source}</p></header>
+<section class="budget" aria-labelledby="budget-heading"><div class="budget-top">{_label("budget", "h2", ' id="budget-heading"')}
+{_label("reset", "button", ' type="button" id="reset" hidden')}</div><div class="budget-grid">{free}{reserve}
+<div class="capacity">{_label("usable")}<strong id="usable">{_quantity(plan["usable_bytes"])}</strong></div></div>
+{_label("budget-error", "p", ' class="warning" id="budget-error" role="alert" hidden')}
+{_label("budget-note", "p")}</section>
 <section id="selection" hidden data-repo="{repo}" data-revision="{escape(revision or '')}" aria-labelledby="selection-heading">
-<div class="budget-top"><h2 id="selection-heading">Your download</h2><button id="clear-selection" type="button" disabled>Clear selection</button></div>
-<p id="selection-status" role="status">Open a model file set and choose it as the main model.</p>
+<div class="budget-top">{_label("selection", "h2", ' id="selection-heading"')}{_label("selection-clear", "button", ' id="clear-selection" type="button" disabled')}</div>
+{_label("selection-empty", "p", ' id="selection-status" role="status"')}
 <p id="selection-total" hidden></p><div id="selected-paths"></div>
-<button id="download-list" type="button" disabled>Download file list</button>
+{_label("download-list", "button", ' id="download-list" type="button" disabled')}
 </section>
 <section id="verification" aria-labelledby="verify-heading" hidden>
-<div class="section-title"><h2 id="verify-heading">Check downloaded files</h2><button id="verify-cancel" type="button" hidden>Cancel check</button></div>
-<p class="files-note">Check files on this device against your selection. Choose individual files by name or the model folder containing the listed paths. Files with an expected SHA-256 are checked by content.</p>
-<div class="verify-inputs"><label>Choose files<input id="verify-files" type="file" multiple></label>
-<label id="verify-folder-label">Choose model folder<input id="verify-folder" type="file" webkitdirectory multiple></label></div>
+<div class="section-title">{_label("verify", "h2", ' id="verify-heading"')}{_label("verify-cancel", "button", ' id="verify-cancel" type="button" hidden')}</div>
+{_label("verify-note", "p", ' class="files-note"')}
+<div class="verify-inputs"><label>{_label("verify-files")}<input id="verify-files" type="file" multiple></label>
+<label id="verify-folder-label">{_label("verify-folder")}<input id="verify-folder" type="file" webkitdirectory multiple></label></div>
 <p id="verify-status" role="status"></p>
-<div id="verify-results" hidden><table><thead><tr><th scope="col">Expected file</th><th scope="col">Check result</th></tr></thead><tbody id="verify-rows"></tbody></table>
-<div id="verify-pages" hidden><button id="verify-prev" type="button">Previous</button><span id="verify-range" aria-live="polite"></span><button id="verify-next" type="button">Next</button></div></div>
+<div id="verify-results" hidden><table><thead><tr>{_label("verify-expected", "th", ' scope="col"')}{_label("verify-result", "th", ' scope="col"')}</tr></thead><tbody id="verify-rows"></tbody></table>
+<div id="verify-pages" hidden>{_label("previous", "button", ' id="verify-prev" type="button"')}<span id="verify-range" aria-live="polite"></span>{_label("next", "button", ' id="verify-next" type="button"')}</div></div>
 </section>
-<div class="filters" id="filters" hidden><label>Find a file set<input type="search" id="search" autocomplete="off" placeholder="Name or quantization"></label>
-<label>Disk fit<select id="filter"><option value="">All verdicts</option><option value="fits">Fits</option>
-<option value="shortfall">Short on disk</option><option value="unknown">Unknown</option></select></label><output id="matches" aria-live="polite"></output></div>
+<div class="filters" id="filters" hidden><label>{_label("find")}<input type="search" id="search" autocomplete="off" placeholder="{LABELS["search-hint"][0]}"></label>
+<label>{_label("disk-fit")}<select id="filter">{_label("all-verdicts", "option", ' value=""')}{_label("fits", "option", ' value="fits"')}
+{_label("shortfall", "option", ' value="shortfall"')}{_label("unknown", "option", ' value="unknown"')}</select></label><output id="matches" aria-live="polite"></output></div>
 <div id="choices">{"".join(parts)}</div></main><script>{script}</script></body></html>
 """
