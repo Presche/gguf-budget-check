@@ -10,6 +10,8 @@ The checks run offline with Python 3.10 or later. No packages, GPU, or model ser
 
 If a model repository offers several GGUF variants, compare each complete file set against the space on the disk where you plan to store it. **[Download the example planner](examples/download-planner.html?raw=1)** and open it in a browser. The example uses synthetic filenames and sizes. Change the free space and reserve to see which choices fit. Expand a choice to see which shards you need.
 
+Use **Language** in the header to switch between English and Simplified Chinese. The planner preserves the current budget, model selection and file checks when you switch.
+
 To build a report from the current file listing of a public Hugging Face model, run:
 
 ```sh

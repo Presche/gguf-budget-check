@@ -1,22 +1,22 @@
-function createDownloadVerification(workerSource) {
+function createDownloadVerification(workerSource, text) {
   const el = id => document.getElementById(id);
   const panel = el('verification'), output = el('verify-status'), table = el('verify-results');
   const fileInput = el('verify-files'), folderInput = el('verify-folder');
   const previous = el('verify-prev'), next = el('verify-next'), cancel = el('verify-cancel');
   const pageSize = 50;
-  const labels = {
-    pending: 'Pending', checking: 'Checking SHA-256', matched: 'SHA-256 matched',
-    'size-only': 'Size only · no expected SHA-256', 'wrong-size': 'Wrong size',
-    'wrong-digest': 'SHA-256 mismatch', missing: 'Missing', ambiguous: 'Ambiguous name',
-    unreadable: 'Could not verify'
-  };
   let members = [], results = [], page = 0, active = null;
+  let renderMessage = () => '';
   const visible = new Map();
   const pause = () => new Promise(resolve => setTimeout(resolve, 0));
 
+  function announce(render) {
+    renderMessage = render;
+    output.textContent = renderMessage();
+  }
   function display(row, result) {
     row.dataset.result = result?.state || 'pending';
-    row.cells[1].textContent = labels[row.dataset.result] + (result?.note ? ' · ' + result.note : '');
+    const label = text('verify-' + row.dataset.result);
+    row.cells[1].textContent = result?.note ? label + ' · ' + text(result.note, result.values) : label;
   }
   function renderPage() {
     const start = page * pageSize, end = Math.min(start + pageSize, members.length);
@@ -31,7 +31,7 @@ function createDownloadVerification(workerSource) {
       fragment.append(row);
     }
     el('verify-rows').replaceChildren(fragment);
-    el('verify-range').textContent = (start + 1) + '–' + end + ' of ' + members.length;
+    el('verify-range').textContent = text('verify-range', {start: start + 1, end, total: members.length});
     previous.disabled = page === 0;
     next.disabled = end >= members.length;
     el('verify-pages').hidden = members.length <= pageSize;
@@ -40,8 +40,8 @@ function createDownloadVerification(workerSource) {
   next.addEventListener('click', () => {
     if ((page + 1) * pageSize < members.length) { page++; renderPage(); }
   });
-  function mark(index, state, note = '') {
-    results[index] = {state, note};
+  function mark(index, state, note, values) {
+    results[index] = {state, note, values};
     const row = visible.get(index);
     if (row) display(row, results[index]);
   }
@@ -60,11 +60,11 @@ function createDownloadVerification(workerSource) {
     visible.clear();
     el('verify-rows').replaceChildren();
     table.hidden = cancel.hidden = true;
-    output.textContent = '';
+    announce(() => '');
   }
   cancel.addEventListener('click', () => {
     reset();
-    output.textContent = 'Cancelled. Choose files or a folder to check again.';
+    announce(() => text('verify-cancelled'));
     fileInput.focus();
   });
 
@@ -108,7 +108,7 @@ function createDownloadVerification(workerSource) {
     active = job;
     cancel.hidden = table.hidden = false;
     renderPage();
-    output.textContent = 'Checking selected files…';
+    announce(() => text('verify-starting'));
     const expected = new Map(), local = new Map();
     const matchKey = path => folder ? path : basename(path);
     for (const member of members) {
@@ -127,40 +127,50 @@ function createDownloadVerification(workerSource) {
     for (let i = 0; i < members.length; i++) {
       if (i && i % 256 === 0) { await pause(); if (active !== job) return; }
       const member = members[i], key = matchKey(member.path), file = local.get(key);
-      let state, note = '';
+      let state, note, values;
       if (expected.get(key) > 1) {
-        state = 'ambiguous'; note = 'Selected paths share this filename. Choose the model folder.';
+        state = 'ambiguous';
+        note = 'verify-shared-name';
       } else if (file === null) {
-        state = 'ambiguous'; note = folder ? 'Multiple files have this relative path.' : 'Multiple chosen files have this name. Choose the model folder.';
+        state = 'ambiguous';
+        note = folder ? 'verify-shared-path' : 'verify-local-duplicate';
       } else if (!file) {
         state = 'missing';
       } else if (!Number.isSafeInteger(file.size) || file.size < 0) {
-        state = 'unreadable'; note = 'Browser could not report an exact byte count.';
+        state = 'unreadable';
+        note = 'verify-size-unreadable';
       } else if (BigInt(file.size) !== BigInt(member.size)) {
-        state = 'wrong-size'; note = file.size.toLocaleString('en-US') + ' B; expected ' + BigInt(member.size).toLocaleString('en-US') + ' B';
+        state = 'wrong-size';
+        note = 'verify-size-diff';
+        values = {actual: file.size.toLocaleString('en-US'), expected: BigInt(member.size).toLocaleString('en-US')};
       } else if (!member.sha) {
         state = 'size-only';
+        note = 'verify-no-sha';
       } else {
         mark(i, 'checking');
-        const prefix = 'Checking ' + (i + 1) + ' of ' + members.length + ' · ' + member.path;
-        output.textContent = prefix;
+        const position = {index: i + 1, total: members.length, path: member.path};
+        announce(() => text('verify-progress', position));
         let updated = -Infinity;
         const sha = await digest(job, file, bytes => {
           if (performance.now() - updated < 250 || !Number.isSafeInteger(bytes)) return;
           updated = performance.now();
-          output.textContent = prefix + ' · ' + bytes.toLocaleString('en-US') + ' of ' + file.size.toLocaleString('en-US') + ' B';
+          const progress = {bytes: bytes.toLocaleString('en-US'), total: file.size.toLocaleString('en-US')};
+          announce(() => text('verify-progress', position) + ' · ' + text('verify-progress-bytes', progress));
         });
         if (active !== job) return;
         state = sha === null ? 'unreadable' : sha === member.sha ? 'matched' : 'wrong-digest';
       }
-      mark(i, state, note);
+      mark(i, state, note, values);
       counts.set(state, (counts.get(state) || 0) + 1);
     }
     closeWorker(job);
     active = null;
     cancel.hidden = true;
-    const totals = [...counts].map(([state, count]) => count + ' ' + labels[state].split(' · ')[0]);
-    output.textContent = 'Finished · ' + totals.join(' · ');
+    announce(() => {
+      const totals = [...counts].map(([state, count]) =>
+        text('verify-result-count', {count, result: text('verify-' + state)}));
+      return text('verify-done', {results: totals.join(' · ')});
+    });
   }
   function pick(input, folder) {
     input.addEventListener('change', () => {
@@ -174,6 +184,10 @@ function createDownloadVerification(workerSource) {
   pick(folderInput, true);
   el('verify-folder-label').hidden = !('webkitdirectory' in folderInput);
   return {
+    refreshLanguage() {
+      if (!table.hidden) renderPage();
+      output.textContent = renderMessage();
+    },
     setSelection(files) {
       reset();
       members = files;

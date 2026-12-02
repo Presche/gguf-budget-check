@@ -132,7 +132,7 @@ test('offline verifier checks the selected local files in a real browser', { tim
   const { paths, disk, root, damaged, short, html } = await fixture(scratch);
   await mkdir(profile);
   const requests = [], errors = [];
-  let pauseWorkers = false, paused = false, workerCount = 0;
+  let pauseWorkers = false, pausedWorker, workerCount = 0;
   browser = openBrowser(profile, ({ method, params }) => {
     if (method === 'Network.requestWillBeSent' && /^(https?|wss?):/i.test(params.request.url)) requests.push(params.request.url);
     if (method === 'Network.webSocketCreated') requests.push(params.url);
@@ -143,7 +143,7 @@ test('offline verifier checks the selected local files in a real browser', { tim
         await browser.call('Runtime.enable', {}, params.sessionId);
         if (params.targetInfo.type === 'worker') {
           workerCount++;
-          if (pauseWorkers) { paused = true; return; }
+          if (pauseWorkers) { pausedWorker = params.sessionId; return; }
         }
         await browser.call('Runtime.runIfWaitingForDebugger', {}, params.sessionId);
       })().catch(error => errors.push(error.message));
@@ -161,6 +161,14 @@ test('offline verifier checks the selected local files in a real browser', { tim
     return result.result.value;
   }
   const click = selector => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()');
+  const label = selector => evaluate('document.querySelector(' + JSON.stringify(selector) + ').textContent');
+  async function change(selector, value, type = 'change') {
+    return evaluate(`(() => {
+      const field = document.querySelector(${JSON.stringify(selector)});
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new Event(${JSON.stringify(type)}, { bubbles: true }));
+    })()`);
+  }
   async function select(selector, files) {
     const { root } = await call('DOM.getDocument');
     const { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector });
@@ -172,35 +180,102 @@ test('offline verifier checks the selected local files in a real browser', { tim
     await until(async () => {
       const current = await rows();
       return paths.every((path, i) => current[path] === codes[i]) &&
-        await evaluate('document.querySelector("#verify-status").textContent.startsWith("Finished")');
+        await evaluate('document.querySelector("#verify-cancel").hidden');
     }, 'file verdicts: ' + codes.join(', '));
   }
   await call('Page.navigate', { url: pathToFileURL(html).href });
   await until(() => evaluate('document.readyState === "complete" && !!document.querySelector(".pick-set")'), 'offline report');
+  assert.equal(await evaluate('document.documentElement.lang'), 'en');
+  assert.ok(await evaluate('document.querySelector("#language").getClientRects().length > 0'));
   await click('input.pick-set[type=radio]');
   await click('input.pick-set[type=checkbox]');
   await until(() => evaluate('!document.querySelector("#verification").hidden'), 'verification panel');
 
   await select('#verify-files', [damaged, disk[1], disk[2]]);
   await verdicts(['wrong-digest', 'matched', 'size-only']);
+  assert.match(await label('#verify-status'), /^Finished/);
   assert.ok(workerCount > 0, 'Observed a hashing worker while checking the changed byte.');
+
+  const englishTitle = await label('h1');
+  await change('#free-gib', '0.75', 'input');
+  await change('#reserve-gib', '0.125', 'input');
+  const usable = await label('#usable');
+  assert.equal(usable, '0.63 GiB');
+  pauseWorkers = true;
   await select('#verify-folder', [root]);
+  await until(() => pausedWorker, 'worker paused during folder verification');
+  const folderWorker = pausedWorker;
+  const workersDuringFolderCheck = workerCount;
+  const checkingStatus = await label('#verify-status');
+  assert.match(checkingStatus, /^Checking /);
+  assert.match(checkingStatus, /Q4-00001-of-00002\.gguf/);
+  await change('#language', 'zh-CN');
+  assert.equal(await evaluate('document.documentElement.lang'), 'zh-CN');
+  assert.notEqual(await label('h1'), englishTitle);
+  assert.equal(await label('h1'), 'GGUF 下载规划');
+  assert.match(await label('#verify-status'), /^正在校验第/u);
+  assert.match(await label('#verify-status'), /Q4-00001-of-00002\.gguf/);
+  assert.deepEqual(await evaluate(`[
+    document.querySelector('#free-gib').value,
+    document.querySelector('#reserve-gib').value,
+    document.querySelectorAll('.pick-set:checked').length,
+    document.querySelector('#verify-cancel').hidden
+  ]`), ['0.75', '0.125', 2, false]);
+  assert.equal(await label('#usable'), usable);
+  assert.equal(workerCount, workersDuringFolderCheck);
+  assert.equal(pausedWorker, folderWorker);
+  pauseWorkers = false;
+  pausedWorker = undefined;
+  await browser.call('Runtime.runIfWaitingForDebugger', {}, folderWorker);
   await verdicts(['matched', 'matched', 'size-only']);
+  assert.equal(workerCount, workersDuringFolderCheck, 'Changing language did not restart hashing.');
+  assert.match(await label('#verify-status'), /^校验完成/u);
+  assert.match(await label('#verify-rows tr[data-result="matched"] td:last-child'), /SHA-256 一致/u);
+  assert.match(await label('#verify-rows tr[data-result="size-only"] td:last-child'), /仅核对大小/u);
   assert.ok(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'));
+  await change('#language', 'en');
+  assert.equal(await evaluate('document.documentElement.lang'), 'en');
+  assert.equal(await label('h1'), englishTitle);
+  assert.match(await label('#verify-status'), /^Finished/);
+  assert.match(await label('#verify-rows tr[data-result="matched"] td:last-child'), /SHA-256 matched/);
+  await verdicts(['matched', 'matched', 'size-only']);
+  assert.equal(workerCount, workersDuringFolderCheck);
+
   const workersAfterMatching = workerCount;
   await select('#verify-files', [damaged, disk[0], short]);
   await verdicts(['ambiguous', 'wrong-size', 'missing']);
+  await change('#language', 'zh-CN');
+  assert.match(await label('#verify-rows tr[data-result="ambiguous"] td:last-child'), /文件名有歧义/u);
+  const sizeVerdict = await label('#verify-rows tr[data-result="wrong-size"] td:last-child');
+  assert.match(sizeVerdict, /大小不符.*17 B.*18 B/u);
+  assert.doesNotMatch(sizeVerdict, /expected/);
+  await change('#language', 'en');
   assert.equal(workerCount, workersAfterMatching);
 
   // Hold a new worker before its first instruction. Cancellation must not revive its results.
   pauseWorkers = true;
   await select('#verify-files', [damaged, disk[1]]);
-  await until(() => paused, 'paused hash worker');
+  await until(() => pausedWorker, 'paused hash worker');
   await click('#verify-cancel');
   await until(() => evaluate('document.querySelector("#verify-status").textContent.startsWith("Cancelled")'), 'cancelled verification');
   pauseWorkers = false;
   await select('#verify-files', [disk[2]]);
   await verdicts(['missing', 'missing', 'size-only']);
+  await evaluate('location.hash = "#zh-CN"');
+  await until(() => evaluate('document.documentElement.lang === "zh-CN"'), 'language fragment change');
+  assert.match(await label('#verify-status'), /^校验完成/u);
+  assert.equal((await rows())[paths[2]], 'size-only');
+
+  const chineseHtml = join(scratch, 'review-zh.html');
+  await writeFile(chineseHtml, await readFile(html));
+  const chineseUrl = pathToFileURL(chineseHtml);
+  chineseUrl.hash = 'zh-CN';
+  await call('Page.navigate', { url: chineseUrl.href });
+  await until(() => evaluate('document.readyState === "complete" && document.documentElement.lang === "zh-CN"'),
+    'Chinese deep link on a fresh local report');
+  assert.equal(await label('h1'), 'GGUF 下载规划');
+  assert.equal(await evaluate('document.querySelector("#language").value'), 'zh-CN');
+  assert.ok(await evaluate('document.querySelector("#verification").hidden'));
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });
